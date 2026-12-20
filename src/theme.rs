@@ -88,18 +88,25 @@ pub(crate) fn icon_toggle_button(icon: &str, tooltip: &str) -> gtk::ToggleButton
 
 const LIGHT_CSS: &str = r#"
 window.mintclip-popup { background: #F5F6F8; color: #181A1F; border: 1px solid #D4D7DF; border-radius: 12px; }
-.mintclip-header { padding: 11px 13px 9px; background: #EFEFF2; border-bottom: 1px solid #E5E7EC; border-top-left-radius: 11px; border-top-right-radius: 11px; }
+.mintclip-header { padding: 8px 10px 4px; background: #EFEFF2; border-bottom: 1px solid #E5E7EC; border-top-left-radius: 11px; border-top-right-radius: 11px; }
 .mintclip-settings-header { padding: 9px 13px; background: #EFEFF2; border-bottom: 1px solid #E5E7EC; border-top-left-radius: 11px; border-top-right-radius: 11px; }
 .mintclip-title { color: #181A1F; font-size: 16px; font-weight: 700; }
 .mintclip-subtitle { color: #646A78; font-size: 12px; }
-entry.mintclip-search { background: #FFFFFF; color: #181A1F; border: 1px solid #D4D7DF; border-radius: 9px; padding: 5px 10px; min-height: 26px; font-size: 13px; }
+entry.mintclip-search { background: #FFFFFF; color: #181A1F; border: 1px solid #D4D7DF; border-radius: 8px; padding: 3px 9px; min-height: 24px; font-size: 12.5px; }
 entry.mintclip-search:focus { border-color: {{ACCENT}}; }
 entry.mintclip-input { background: #FFFFFF; color: #181A1F; border: 1px solid #D4D7DF; border-radius: 8px; padding: 5px 10px; min-height: 24px; font-size: 12px; }
 entry.mintclip-input:focus { border-color: {{ACCENT}}; }
-.filter-track { background: #E4E6EB; border-radius: 9px; padding: 3px; }
-button.filter-tab { background-image: none; background-color: transparent; border: none; border-radius: 7px; padding: 4px 6px; min-height: 20px; font-size: 12px; font-weight: 500; color: #646A78; }
+.filter-track { background: #E4E6EB; border-radius: 8px; padding: 2px; }
+button.filter-tab { background-image: none; background-color: transparent; border: none; border-radius: 6px; padding: 3px 10px; min-width: 0; min-height: 20px; font-size: 11.5px; font-weight: 500; color: #646A78; }
 button.filter-tab:hover { background-color: rgba(0, 0, 0, 0.04); color: #181A1F; }
 button.filter-tab:checked { background-color: #FFFFFF; color: #181A1F; font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.filter-strip { padding: 0; }
+button.filter-chip { background-image: none; background-color: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 2px 6px 3px; min-width: 0; min-height: 19px; font-size: 11.5px; font-weight: 500; color: #646A78; }
+button.filter-chip label { color: #646A78; }
+button.filter-chip:hover { background-color: transparent; }
+button.filter-chip:hover label { color: #181A1F; }
+button.filter-chip:checked, button.filter-chip:active { background-color: transparent; border-bottom-color: {{ACCENT}}; font-weight: 600; }
+button.filter-chip:checked label, button.filter-chip:active label { color: {{ACCENT_TEXT}}; }
 .pause-banner { background: #FEF7E0; color: #9A6700; border-bottom: 1px solid #FDE293; padding: 6px 14px; font-size: 11px; font-weight: 600; }
 .pause-banner label { color: #9A6700; font-size: 11px; font-weight: 600; }
 .pause-banner button, .pause-banner button label { color: #9A6700; font-size: 11px; font-weight: 700; text-decoration: underline; }
@@ -166,18 +173,25 @@ scrolledwindow { border: 0; }
 
 const DARK_CSS: &str = r#"
 window.mintclip-popup { background: #16181D; color: #F1F3F7; border: 1px solid #2E3340; border-radius: 12px; }
-.mintclip-header { padding: 11px 13px 9px; background: #1C1F26; border-bottom: 1px solid #2B303C; border-top-left-radius: 11px; border-top-right-radius: 11px; }
+.mintclip-header { padding: 8px 10px 4px; background: #1C1F26; border-bottom: 1px solid #2B303C; border-top-left-radius: 11px; border-top-right-radius: 11px; }
 .mintclip-settings-header { padding: 9px 13px; background: #1C1F26; border-bottom: 1px solid #2B303C; border-top-left-radius: 11px; border-top-right-radius: 11px; }
 .mintclip-title { color: #F1F3F7; font-size: 16px; font-weight: 700; }
 .mintclip-subtitle { color: #949BA8; font-size: 12px; }
-entry.mintclip-search { background: #16181D; color: #F1F3F7; border: 1px solid #333947; border-radius: 9px; padding: 5px 10px; min-height: 26px; font-size: 13px; }
+entry.mintclip-search { background: #16181D; color: #F1F3F7; border: 1px solid #333947; border-radius: 8px; padding: 3px 9px; min-height: 24px; font-size: 12.5px; }
 entry.mintclip-search:focus { border-color: {{ACCENT}}; }
 entry.mintclip-input { background: #16181D; color: #F1F3F7; border: 1px solid #333947; border-radius: 8px; padding: 5px 10px; min-height: 24px; font-size: 12px; }
 entry.mintclip-input:focus { border-color: {{ACCENT}}; }
-.filter-track { background: #14171D; border-radius: 9px; padding: 3px; }
-button.filter-tab { background-image: none; background-color: transparent; border: none; border-radius: 7px; padding: 4px 6px; min-height: 20px; font-size: 12px; font-weight: 500; color: #949BA8; }
+.filter-track { background: #14171D; border-radius: 8px; padding: 2px; }
+button.filter-tab { background-image: none; background-color: transparent; border: none; border-radius: 6px; padding: 3px 10px; min-width: 0; min-height: 20px; font-size: 11.5px; font-weight: 500; color: #949BA8; }
 button.filter-tab:hover { background-color: rgba(255, 255, 255, 0.05); color: #F1F3F7; }
 button.filter-tab:checked { background-color: #2B313D; color: #F1F3F7; font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
+.filter-strip { padding: 0; }
+button.filter-chip { background-image: none; background-color: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 2px 6px 3px; min-width: 0; min-height: 19px; font-size: 11.5px; font-weight: 500; color: #949BA8; }
+button.filter-chip label { color: #949BA8; }
+button.filter-chip:hover { background-color: transparent; }
+button.filter-chip:hover label { color: #F1F3F7; }
+button.filter-chip:checked, button.filter-chip:active { background-color: transparent; border-bottom-color: {{ACCENT}}; font-weight: 600; }
+button.filter-chip:checked label, button.filter-chip:active label { color: {{ACCENT_TEXT}}; }
 .pause-banner { background: #2A2417; color: #FCD34D; border-bottom: 1px solid #4A3E20; padding: 6px 14px; font-size: 11px; font-weight: 600; }
 .pause-banner label { color: #FCD34D; font-size: 11px; font-weight: 600; }
 .pause-banner button, .pause-banner button label { color: #FCD34D; font-size: 11px; font-weight: 700; text-decoration: underline; }

@@ -598,7 +598,7 @@ pub(crate) fn run() {
                 w.begin_resize_drag(edge, 1, rx as i32, ry as i32, ev.time());
                 return glib::Propagation::Stop;
             }
-            if y <= 50.0 {
+            if y <= 40.0 {
                 w.begin_move_drag(1, rx as i32, ry as i32, ev.time());
                 return glib::Propagation::Stop;
             }
@@ -614,14 +614,22 @@ pub(crate) fn run() {
     header_stack.set_homogeneous(false);
     root.pack_start(&header_stack, false, false, 0);
 
-    let main_header = gtk::Box::new(gtk::Orientation::Vertical, 9);
+    let main_header = gtk::Box::new(gtk::Orientation::Vertical, 6);
     main_header.style_context().add_class("mintclip-header");
 
     let top_bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    let title = gtk::Label::new(Some("Clipboard"));
-    title.set_halign(gtk::Align::Start);
-    title.style_context().add_class("mintclip-title");
-    top_bar.pack_start(&title, true, true, 0);
+    let mode_track = gtk::Box::new(gtk::Orientation::Horizontal, 1);
+    mode_track.style_context().add_class("filter-track");
+    mode_track.set_valign(gtk::Align::Center);
+    let btn_mode_clips = gtk::ToggleButton::with_label("Clips");
+    btn_mode_clips.set_active(true);
+    let btn_mode_emoji = gtk::ToggleButton::with_label("Emoji");
+    let btn_mode_symbols = gtk::ToggleButton::with_label("Symbols");
+    for b in [&btn_mode_clips, &btn_mode_emoji, &btn_mode_symbols] {
+        b.style_context().add_class("filter-tab");
+        mode_track.pack_start(b, false, false, 0);
+    }
+    top_bar.pack_start(&mode_track, false, false, 0);
 
     let btn_settings = icon_button("preferences-system-symbolic", "Settings");
     let btn_pause = icon_toggle_button("media-playback-pause-symbolic", "Pause capture");
@@ -631,19 +639,6 @@ pub(crate) fn run() {
     top_bar.pack_end(&btn_settings, false, false, 0);
     main_header.pack_start(&top_bar, false, false, 0);
 
-    let mode_track = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-    mode_track.set_homogeneous(true);
-    mode_track.style_context().add_class("filter-track");
-    let btn_mode_clips = gtk::ToggleButton::with_label("Clips");
-    btn_mode_clips.set_active(true);
-    let btn_mode_emoji = gtk::ToggleButton::with_label("Emoji");
-    let btn_mode_symbols = gtk::ToggleButton::with_label("Symbols");
-    for b in [&btn_mode_clips, &btn_mode_emoji, &btn_mode_symbols] {
-        b.style_context().add_class("filter-tab");
-        mode_track.pack_start(b, true, true, 0);
-    }
-    main_header.pack_start(&mode_track, false, false, 0);
-
     let search_entry = gtk::SearchEntry::new();
     search_entry.set_placeholder_text(Some("Search clips…  Enter to paste"));
     search_entry.style_context().add_class("mintclip-search");
@@ -651,14 +646,14 @@ pub(crate) fn run() {
 
     let filter_track = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     filter_track.set_homogeneous(true);
-    filter_track.style_context().add_class("filter-track");
+    filter_track.style_context().add_class("filter-strip");
     let btn_all = gtk::ToggleButton::with_label("All");
     btn_all.set_active(true);
     let btn_pin = gtk::ToggleButton::with_label("Pinned");
     let btn_gboard = gtk::ToggleButton::with_label("Phone");
     let btn_imgs = gtk::ToggleButton::with_label("Images");
     for b in [&btn_all, &btn_pin, &btn_gboard, &btn_imgs] {
-        b.style_context().add_class("filter-tab");
+        b.style_context().add_class("filter-chip");
         filter_track.pack_start(b, true, true, 0);
     }
     main_header.pack_start(&filter_track, false, false, 0);
