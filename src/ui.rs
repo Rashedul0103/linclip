@@ -2204,21 +2204,21 @@ pub(crate) fn run() {
                 search_entry.set_placeholder_text(Some("Search clips or tags…  Enter to paste"));
                 refresh();
                 ScrolledWindowExt::vadjustment(&scroll).set_value(0.0);
-                if search_entry.is_visible() {
+                if WidgetExt::is_visible(&search_entry) {
                     search_entry.grab_focus();
                 }
             } else if is_emoji {
                 search_entry.set_placeholder_text(Some("Search emojis…  Click to insert"));
                 refresh_p();
                 ScrolledWindowExt::vadjustment(&emoji_scroll).set_value(0.0);
-                if search_entry.is_visible() {
+                if WidgetExt::is_visible(&search_entry) {
                     search_entry.grab_focus();
                 }
             } else if is_symbols {
                 search_entry.set_placeholder_text(Some("Search symbols…  Click to insert"));
                 refresh_p();
                 ScrolledWindowExt::vadjustment(&symbol_scroll).set_value(0.0);
-                if search_entry.is_visible() {
+                if WidgetExt::is_visible(&search_entry) {
                     search_entry.grab_focus();
                 }
             } else {
@@ -2620,7 +2620,7 @@ pub(crate) fn run() {
             glib::timeout_add_local(Duration::from_millis(25), move || {
                 if w_retry.is_visible() && !w_retry.is_active() {
                     w_retry.present();
-                    if search_retry.is_visible()
+                    if WidgetExt::is_visible(&search_retry)
                         && stack_retry.visible_child_name().as_deref() != Some("settings")
                     {
                         search_retry.grab_focus();
