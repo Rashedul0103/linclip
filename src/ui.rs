@@ -19,6 +19,7 @@ use crate::config::{
     save_config, set_autostart_enabled, sha256_bytes, sha256_hex, sock_path, Config,
     MAX_IMAGE_BYTES, MAX_IMAGE_DIM, MAX_IMAGE_PIXELS, MAX_TEXT_BYTES,
 };
+use crate::picker::{filter_items, EMOJIS, SYMBOLS};
 use crate::store::{ClipRow, LastDigests, Store};
 use crate::sync::{probe_gboard_routes, spawn_sync_worker, SyncCmd};
 use crate::theme::{
@@ -182,7 +183,7 @@ fn capture_current_clipboard(
     store: &Store,
     cfg: &Config,
     last_digests: &Mutex<LastDigests>,
-) -> (Option<String>, bool) {
+) -> (Vec<SyncCmd>, bool) {
     // Use a single targets round-trip instead of multiple blocking wait_is_* calls
     // so slow clipboard owners (browsers, IDEs, office apps) don't stall the UI.
     let Some(targets) = clipboard.wait_for_targets() else {
@@ -225,7 +226,7 @@ fn capture_current_clipboard(
         .iter()
         .any(|name| targets.contains(&gdk::Atom::intern(name)));
 
-    let mut pushed_text = None;
+    let mut pushed_cmds = Vec::new();
     let mut changed = false;
 
     if has_text {
@@ -258,7 +259,7 @@ fn capture_current_clipboard(
                         cfg.max_items,
                     );
                     if is_new && cfg.auto_push && cfg.gboard_enabled {
-                        pushed_text = Some(s);
+                        pushed_cmds.push(SyncCmd::PushText(s));
                     }
                 }
             }
@@ -277,14 +278,21 @@ fn capture_current_clipboard(
                         false
                     }
                 };
-                if is_diff && store.upsert_image(&png, "local", cfg.max_items).is_some() {
-                    changed = true;
+                if is_diff {
+                    if let Some((_, path_str, is_new)) =
+                        store.upsert_image(&png, "local", cfg.max_items)
+                    {
+                        changed = true;
+                        if is_new && cfg.auto_push && cfg.gboard_enabled {
+                            pushed_cmds.push(SyncCmd::PushImage(path_str));
+                        }
+                    }
                 }
             }
         }
     }
 
-    (pushed_text, changed)
+    (pushed_cmds, changed)
 }
 
 fn trigger_auto_paste(ui_bus: UiBus) {
@@ -623,6 +631,19 @@ pub(crate) fn run() {
     top_bar.pack_end(&btn_settings, false, false, 0);
     main_header.pack_start(&top_bar, false, false, 0);
 
+    let mode_track = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    mode_track.set_homogeneous(true);
+    mode_track.style_context().add_class("filter-track");
+    let btn_mode_clips = gtk::ToggleButton::with_label("Clips");
+    btn_mode_clips.set_active(true);
+    let btn_mode_emoji = gtk::ToggleButton::with_label("Emoji");
+    let btn_mode_symbols = gtk::ToggleButton::with_label("Symbols");
+    for b in [&btn_mode_clips, &btn_mode_emoji, &btn_mode_symbols] {
+        b.style_context().add_class("filter-tab");
+        mode_track.pack_start(b, true, true, 0);
+    }
+    main_header.pack_start(&mode_track, false, false, 0);
+
     let search_entry = gtk::SearchEntry::new();
     search_entry.set_placeholder_text(Some("Search clips…  Enter to paste"));
     search_entry.style_context().add_class("mintclip-search");
@@ -686,6 +707,38 @@ pub(crate) fn run() {
     listbox.set_placeholder(Some(&empty_state));
     scroll.add(&listbox);
     stack.add_named(&scroll, "history");
+
+    let emoji_scroll = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+    emoji_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    emoji_scroll.set_kinetic_scrolling(true);
+    emoji_scroll.set_overlay_scrolling(true);
+    let emoji_flow = gtk::FlowBox::new();
+    emoji_flow.set_valign(gtk::Align::Start);
+    emoji_flow.set_min_children_per_line(5);
+    emoji_flow.set_max_children_per_line(8);
+    emoji_flow.set_column_spacing(4);
+    emoji_flow.set_row_spacing(4);
+    emoji_flow.set_homogeneous(true);
+    emoji_flow.set_selection_mode(gtk::SelectionMode::None);
+    emoji_flow.style_context().add_class("picker-grid");
+    emoji_scroll.add(&emoji_flow);
+    stack.add_named(&emoji_scroll, "emoji");
+
+    let symbol_scroll = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+    symbol_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    symbol_scroll.set_kinetic_scrolling(true);
+    symbol_scroll.set_overlay_scrolling(true);
+    let symbol_flow = gtk::FlowBox::new();
+    symbol_flow.set_valign(gtk::Align::Start);
+    symbol_flow.set_min_children_per_line(5);
+    symbol_flow.set_max_children_per_line(8);
+    symbol_flow.set_column_spacing(4);
+    symbol_flow.set_row_spacing(4);
+    symbol_flow.set_homogeneous(true);
+    symbol_flow.set_selection_mode(gtk::SelectionMode::None);
+    symbol_flow.style_context().add_class("picker-grid");
+    symbol_scroll.add(&symbol_flow);
+    stack.add_named(&symbol_scroll, "symbols");
 
     // Settings Page
     let settings_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -938,8 +991,8 @@ pub(crate) fn run() {
         lock(&cfg).auto_pull,
     );
     let (row_push, sw_push) = make_setting_switch_row(
-        "Auto-send new text to phone",
-        "Push desktop text copies to phone automatically",
+        "Auto-send new clips to phone",
+        "Push desktop text and screenshot copies to phone automatically",
         lock(&cfg).auto_push,
     );
     phone_card.pack_start(&row_pull, false, false, 0);
@@ -979,7 +1032,50 @@ pub(crate) fn run() {
     config_note.style_context().add_class("setting-desc");
     settings_box.pack_start(&config_note, false, false, 0);
 
-    // Section 4: About
+    // Section 4: Keyboard Shortcut Helper
+    settings_box.pack_start(&make_section_label("KEYBOARD SHORTCUT"), false, false, 0);
+    let shortcut_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    shortcut_card.style_context().add_class("settings-card");
+    let shortcut_inner = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    shortcut_inner.set_margin_top(11);
+    shortcut_inner.set_margin_bottom(11);
+    shortcut_inner.set_margin_start(13);
+    shortcut_inner.set_margin_end(13);
+
+    let shortcut_desc = gtk::Label::new(Some(
+        "Bind this command in your desktop's Keyboard Shortcuts to toggle Linclip with Super+V or any key combo:",
+    ));
+    shortcut_desc.set_halign(gtk::Align::Start);
+    shortcut_desc.set_xalign(0.0);
+    shortcut_desc.set_line_wrap(true);
+    shortcut_desc.style_context().add_class("setting-desc");
+
+    let shortcut_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let shortcut_cmd_lbl = gtk::Label::new(Some("linclip"));
+    shortcut_cmd_lbl.set_halign(gtk::Align::Start);
+    shortcut_cmd_lbl.set_xalign(0.0);
+    shortcut_cmd_lbl.set_selectable(true);
+    shortcut_cmd_lbl.style_context().add_class("shortcut-cmd");
+    let btn_copy_cmd = gtk::Button::with_label("Copy command");
+    btn_copy_cmd.style_context().add_class("secondary-btn");
+    shortcut_row.pack_start(&shortcut_cmd_lbl, true, true, 0);
+    shortcut_row.pack_end(&btn_copy_cmd, false, false, 0);
+
+    let shortcut_tip = gtk::Label::new(Some(
+        "GNOME / Cinnamon / KDE / XFCE → Settings → Keyboard → Custom Shortcuts",
+    ));
+    shortcut_tip.set_halign(gtk::Align::Start);
+    shortcut_tip.set_xalign(0.0);
+    shortcut_tip.set_line_wrap(true);
+    shortcut_tip.style_context().add_class("setting-desc");
+
+    shortcut_inner.pack_start(&shortcut_desc, false, false, 0);
+    shortcut_inner.pack_start(&shortcut_row, false, false, 0);
+    shortcut_inner.pack_start(&shortcut_tip, false, false, 0);
+    shortcut_card.pack_start(&shortcut_inner, false, false, 0);
+    settings_box.pack_start(&shortcut_card, false, false, 0);
+
+    // Section 5: About
     settings_box.pack_start(&make_section_label("ABOUT"), false, false, 0);
     let about_card = gtk::Box::new(gtk::Orientation::Vertical, 0);
     about_card.style_context().add_class("settings-card");
@@ -1629,8 +1725,8 @@ pub(crate) fn run() {
                     if c.keep_in_background || win.is_visible() {
                         let (pushed, changed) =
                             capture_current_clipboard(&clipboard, &store, &c, &digests);
-                        if let Some(pushed) = pushed {
-                            let _ = cmd_tx.send(SyncCmd::PushText(pushed));
+                        for cmd in pushed {
+                            let _ = cmd_tx.send(cmd);
                         }
                         if changed && win.is_visible() {
                             ui_bus.send(UiEvent::Refresh);
@@ -1643,9 +1739,140 @@ pub(crate) fn run() {
         });
     }
 
+    let first_picker_glyph: Rc<RefCell<Option<&'static str>>> = Rc::new(RefCell::new(None));
+    let mode_syncing = Rc::new(Cell::new(false));
+    let copy_cmd_gen = Rc::new(Cell::new(0u64));
+
+    let insert_glyph = {
+        let clipboard = clipboard.clone();
+        let last_digests = last_digests.clone();
+        let cfg = cfg.clone();
+        let ui_bus = ui_bus.clone();
+        let close_fn = close_or_hide.clone();
+        let status_lbl = status_lbl.clone();
+        let copied_flash_gen = copied_flash_gen.clone();
+        let win = win.clone();
+        move |glyph: &'static str, close_and_paste: bool| {
+            lock(&last_digests).text = Store::text_digest(glyph, None, None);
+            clipboard.set_text(glyph);
+            clipboard.store();
+            if let Some(display) = gdk::Display::default() {
+                display.flush();
+            }
+            if close_and_paste {
+                let do_paste = lock(&cfg).auto_paste;
+                close_fn(&win);
+                if do_paste {
+                    trigger_auto_paste(ui_bus.clone());
+                }
+            } else {
+                let gen = copied_flash_gen.get().wrapping_add(1);
+                copied_flash_gen.set(gen);
+                let prev = status_lbl.text().to_string();
+                status_lbl.set_text(&format!("Copied {glyph}"));
+                let sl = status_lbl.clone();
+                let fg = copied_flash_gen.clone();
+                glib::timeout_add_local(Duration::from_millis(1200), move || {
+                    if fg.get() == gen {
+                        sl.set_text(&prev);
+                    }
+                    glib::ControlFlow::Break
+                });
+            }
+        }
+    };
+
+    let refresh_picker = {
+        let stack = stack.clone();
+        let search_entry = search_entry.clone();
+        let emoji_flow = emoji_flow.clone();
+        let symbol_flow = symbol_flow.clone();
+        let status_lbl = status_lbl.clone();
+        let first_picker_glyph = first_picker_glyph.clone();
+        let insert_glyph = insert_glyph.clone();
+        move || {
+            let view = stack.visible_child_name().map(|s| s.to_string());
+            let (flow, source, unit_class, noun) = match view.as_deref() {
+                Some("emoji") => (&emoji_flow, EMOJIS, "picker-emoji", "emoji"),
+                Some("symbols") => (&symbol_flow, SYMBOLS, "picker-symbol", "symbol"),
+                _ => return,
+            };
+            for child in flow.children() {
+                flow.remove(&child);
+            }
+            let q = search_entry.text().to_string();
+            let filtered = filter_items(source, &q);
+            *first_picker_glyph.borrow_mut() = filtered.first().map(|it| it.glyph);
+            for item in &filtered {
+                let btn = gtk::Button::with_label(item.glyph);
+                btn.style_context().add_class("picker-tile");
+                btn.style_context().add_class(unit_class);
+                btn.set_tooltip_text(Some(&format!("{} ({})", item.name, item.group)));
+                let glyph = item.glyph;
+                let ins_l = insert_glyph.clone();
+                btn.connect_clicked(move |_| {
+                    ins_l(glyph, true);
+                });
+                let ins_r = insert_glyph.clone();
+                btn.connect_button_press_event(move |_, ev| {
+                    if ev.button() == 3 {
+                        ins_r(glyph, false);
+                        return glib::Propagation::Stop;
+                    }
+                    glib::Propagation::Proceed
+                });
+                flow.add(&btn);
+            }
+            flow.show_all();
+            let n = filtered.len();
+            let lbl = if n == 1 {
+                format!("1 {noun}")
+            } else {
+                format!("{n} {noun}s")
+            };
+            status_lbl.set_text(&lbl);
+        }
+    };
+
+    {
+        let clipboard = clipboard.clone();
+        let last_digests = last_digests.clone();
+        let copy_cmd_gen = copy_cmd_gen.clone();
+        btn_copy_cmd.connect_clicked(move |btn| {
+            lock(&last_digests).text = Store::text_digest("linclip", None, None);
+            clipboard.set_text("linclip");
+            clipboard.store();
+            if let Some(display) = gdk::Display::default() {
+                display.flush();
+            }
+            let gen = copy_cmd_gen.get().wrapping_add(1);
+            copy_cmd_gen.set(gen);
+            btn.set_label("Copied ✓");
+            let btn_c = btn.clone();
+            let gen_c = copy_cmd_gen.clone();
+            glib::timeout_add_local(Duration::from_millis(1600), move || {
+                if gen_c.get() == gen {
+                    btn_c.set_label("Copy command");
+                }
+                glib::ControlFlow::Break
+            });
+        });
+    }
+
     {
         let refresh = refresh_ui.clone();
-        search_entry.connect_search_changed(move |_| refresh());
+        let refresh_p = refresh_picker.clone();
+        let stack = stack.clone();
+        let mode_syncing = mode_syncing.clone();
+        search_entry.connect_search_changed(move |_| {
+            if mode_syncing.get() {
+                return;
+            }
+            match stack.visible_child_name().as_deref() {
+                Some("emoji") | Some("symbols") => refresh_p(),
+                _ => refresh(),
+            }
+        });
     }
 
     {
@@ -1720,25 +1947,82 @@ pub(crate) fn run() {
         let header_stack = header_stack.clone();
         let stack = stack.clone();
         let scroll = scroll.clone();
+        let emoji_scroll = emoji_scroll.clone();
+        let symbol_scroll = symbol_scroll.clone();
         let settings_scroll = settings_scroll.clone();
+        let filter_track = filter_track.clone();
         let pause_banner = pause_banner.clone();
         let paused = paused.clone();
         let alt_hint = alt_hint.clone();
         let search_entry = search_entry.clone();
+        let btn_mode_clips = btn_mode_clips.clone();
+        let btn_mode_emoji = btn_mode_emoji.clone();
+        let btn_mode_symbols = btn_mode_symbols.clone();
+        let mode_syncing = mode_syncing.clone();
+        let refresh = refresh_ui.clone();
+        let refresh_p = refresh_picker.clone();
         move |target: &str| {
+            let is_settings = target == "settings";
             let is_history = target == "history";
-            header_stack.set_visible_child_name(target);
+            let is_emoji = target == "emoji";
+            let is_symbols = target == "symbols";
+            let prev = stack.visible_child_name().map(|s| s.to_string());
+            header_stack.set_visible_child_name(if is_settings { "settings" } else { "history" });
             stack.set_visible_child_name(target);
+            filter_track.set_visible(is_history);
             pause_banner.set_visible(is_history && paused.load(Ordering::Relaxed));
             alt_hint.set_visible(is_history);
+
+            mode_syncing.set(true);
+            btn_mode_clips.set_active(is_history);
+            btn_mode_emoji.set_active(is_emoji);
+            btn_mode_symbols.set_active(is_symbols);
+            if prev.as_deref() != Some(target) && !is_settings {
+                search_entry.set_text("");
+            }
+            mode_syncing.set(false);
+
             if is_history {
+                search_entry.set_placeholder_text(Some("Search clips…  Enter to paste"));
+                refresh();
                 ScrolledWindowExt::vadjustment(&scroll).set_value(0.0);
+                search_entry.grab_focus();
+            } else if is_emoji {
+                search_entry.set_placeholder_text(Some("Search emojis…  Click to insert"));
+                refresh_p();
+                ScrolledWindowExt::vadjustment(&emoji_scroll).set_value(0.0);
+                search_entry.grab_focus();
+            } else if is_symbols {
+                search_entry.set_placeholder_text(Some("Search symbols…  Click to insert"));
+                refresh_p();
+                ScrolledWindowExt::vadjustment(&symbol_scroll).set_value(0.0);
                 search_entry.grab_focus();
             } else {
                 ScrolledWindowExt::vadjustment(&settings_scroll).set_value(0.0);
             }
         }
     };
+
+    for (btn, target) in [
+        (&btn_mode_clips, "history"),
+        (&btn_mode_emoji, "emoji"),
+        (&btn_mode_symbols, "symbols"),
+    ] {
+        let sw_view = switch_view.clone();
+        let mode_syncing = mode_syncing.clone();
+        let stack = stack.clone();
+        let tgt = target.to_string();
+        btn.connect_toggled(move |b| {
+            if mode_syncing.get() {
+                return;
+            }
+            if b.is_active() {
+                sw_view(&tgt);
+            } else if stack.visible_child_name().as_deref() == Some(tgt.as_str()) {
+                b.set_active(true);
+            }
+        });
+    }
 
     {
         let sw_view = switch_view.clone();
@@ -2029,8 +2313,8 @@ pub(crate) fn run() {
             if !w.is_visible() || blur_check_pending.get() {
                 return;
             }
-            let on_history = stack.visible_child_name().as_deref() == Some("history");
-            if !on_history
+            let on_popup_tab = stack.visible_child_name().as_deref() != Some("settings");
+            if !on_popup_tab
                 || !lock(&cfg).close_on_focus_out
                 || modal_open.get()
                 || menu_open.get()
@@ -2052,9 +2336,9 @@ pub(crate) fn run() {
             let pending_c = blur_check_pending.clone();
             glib::timeout_add_local(Duration::from_millis(40), move || {
                 pending_c.set(false);
-                let still_on_history = stack_c.visible_child_name().as_deref() == Some("history");
+                let still_popup_tab = stack_c.visible_child_name().as_deref() != Some("settings");
                 if w_c.is_visible()
-                    && still_on_history
+                    && still_popup_tab
                     && lock(&cfg_c).close_on_focus_out
                     && !modal_open_c.get()
                     && !menu_open_c.get()
@@ -2133,11 +2417,11 @@ pub(crate) fn run() {
             let last_focus_hide_c = last_focus_hide.clone();
             let watcher_flag = unfocused_watcher_active.clone();
             glib::timeout_add_local(Duration::from_millis(120), move || {
-                let on_history = stack_c.visible_child_name().as_deref() == Some("history");
+                let on_popup_tab = stack_c.visible_child_name().as_deref() != Some("settings");
                 if !w_chk.is_visible()
                     || w_chk.is_active()
                     || w_chk.has_toplevel_focus()
-                    || !on_history
+                    || !on_popup_tab
                     || !lock(&cfg_c).close_on_focus_out
                     || watcher_flag.get()
                 {
@@ -2156,12 +2440,12 @@ pub(crate) fn run() {
                 let last_focus_hide_p = last_focus_hide_c.clone();
                 let flag_p = watcher_flag.clone();
                 glib::timeout_add_local(Duration::from_millis(80), move || {
-                    let on_history_now =
-                        stack_p.visible_child_name().as_deref() == Some("history");
+                    let on_popup_tab_now =
+                        stack_p.visible_child_name().as_deref() != Some("settings");
                     if !w_p.is_visible()
                         || w_p.is_active()
                         || w_p.has_toplevel_focus()
-                        || !on_history_now
+                        || !on_popup_tab_now
                         || !lock(&cfg_p).close_on_focus_out
                     {
                         flag_p.set(false);
@@ -2228,10 +2512,14 @@ pub(crate) fn run() {
         let store = store.clone();
         let thumb_cache = thumb_cache.clone();
         let large_thumb_cache = large_thumb_cache.clone();
+        let first_picker_glyph = first_picker_glyph.clone();
+        let insert_glyph = insert_glyph.clone();
         let refresh = refresh_ui.clone();
         win.connect_key_press_event(move |w, ev| {
             let kv = ev.keyval();
-            let on_history = stack.visible_child_name().as_deref() == Some("history");
+            let view = stack.visible_child_name().map(|s| s.to_string());
+            let on_history = view.as_deref() == Some("history");
+            let on_picker = matches!(view.as_deref(), Some("emoji") | Some("symbols"));
 
             if kv == keys::Alt_L || kv == keys::Alt_R {
                 if on_history {
@@ -2248,6 +2536,13 @@ pub(crate) fn run() {
                     sw_view("history");
                 } else {
                     close_fn(w);
+                }
+                return glib::Propagation::Stop;
+            }
+
+            if on_picker && (kv == keys::Return || kv == keys::KP_Enter) {
+                if let Some(glyph) = *first_picker_glyph.borrow() {
+                    insert_glyph(glyph, true);
                 }
                 return glib::Propagation::Stop;
             }
@@ -2509,8 +2804,8 @@ pub(crate) fn run() {
                                                             &c,
                                                             &digests_c,
                                                         );
-                                                    if let Some(p) = pushed {
-                                                        let _ = cmd_tx_c.send(SyncCmd::PushText(p));
+                                                    for cmd in pushed {
+                                                        let _ = cmd_tx_c.send(cmd);
                                                     }
                                                     if changed && win_c.is_visible() {
                                                         ui_bus_c.send(UiEvent::Refresh);
@@ -2555,8 +2850,8 @@ pub(crate) fn run() {
                                                 &c,
                                                 &digests_c,
                                             );
-                                            if let Some(p) = pushed {
-                                                let _ = cmd_tx_c.send(SyncCmd::PushText(p));
+                                            for cmd in pushed {
+                                                let _ = cmd_tx_c.send(cmd);
                                             }
                                             if changed && win_c.is_visible() {
                                                 ui_bus_c.send(UiEvent::Refresh);

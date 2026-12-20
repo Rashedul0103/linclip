@@ -155,6 +155,12 @@ menuitem:hover { background-color: {{ACCENT_SOFT}}; }
 scrollbar slider { min-width: 5px; min-height: 24px; border-radius: 99px; background-color: rgba(100, 106, 120, 0.35); }
 scrollbar slider:hover { background-color: rgba(100, 106, 120, 0.58); }
 separator { background-color: #E5E7EC; min-height: 1px; }
+.shortcut-cmd { font-family: monospace; font-size: 12px; font-weight: 600; color: #181A1F; background: #EFEFF2; border: 1px solid #D4D7DF; border-radius: 7px; padding: 4px 10px; }
+.picker-grid { background: #F5F6F8; padding: 8px 6px 10px; }
+button.picker-tile { background: #FFFFFF; border: 1px solid #E2E4E9; border-radius: 8px; min-width: 40px; min-height: 40px; padding: 2px; }
+button.picker-tile:hover { background: {{ACCENT_SOFT}}; border-color: {{ACCENT_BORDER}}; }
+button.picker-emoji label { font-size: 20px; color: #181A1F; }
+button.picker-symbol label { font-size: 18px; color: #181A1F; }
 scrolledwindow { border: 0; }
 "#;
 
@@ -229,6 +235,12 @@ scrollbar slider:hover { background-color: rgba(148, 155, 168, 0.55); }
 dialog, messagedialog { background-color: #1C1F26; color: #F1F3F7; }
 dialog label, messagedialog label { color: #F1F3F7; }
 separator { background-color: #2B303C; min-height: 1px; }
+.shortcut-cmd { font-family: monospace; font-size: 12px; font-weight: 600; color: #F1F3F7; background: #16181D; border: 1px solid #333947; border-radius: 7px; padding: 4px 10px; }
+.picker-grid { background: #16181D; padding: 8px 6px 10px; }
+button.picker-tile { background: #21252E; border: 1px solid #2E3340; border-radius: 8px; min-width: 40px; min-height: 40px; padding: 2px; }
+button.picker-tile:hover { background: {{ACCENT_SOFT}}; border-color: {{ACCENT_BORDER}}; }
+button.picker-emoji label { font-size: 20px; color: #F1F3F7; }
+button.picker-symbol label { font-size: 18px; color: #F1F3F7; }
 scrolledwindow { border: 0; }
 "#;
 
