@@ -40,28 +40,49 @@ fn pixbuf_png_digest(pb: &Pixbuf) -> Option<(Vec<u8>, String)> {
     Some((png, sha256_bytes(&tagged)))
 }
 
+fn set_item_on_clipboard(
+    item: &ClipRow,
+    last_digests: &Mutex<LastDigests>,
+    clipboard: &gtk::Clipboard,
+) -> bool {
+    let copied = if item.kind == "image" {
+        if let Some(ref p) = item.image_path {
+            if let Ok(pb) = Pixbuf::from_file(p) {
+                lock(last_digests).image = item.sha256.clone();
+                clipboard.set_image(&pb);
+                clipboard.store();
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    } else {
+        lock(last_digests).text = item.sha256.clone();
+        clipboard.set_text(&item.content);
+        clipboard.store();
+        true
+    };
+    if copied {
+        if let Some(display) = gdk::Display::default() {
+            display.flush();
+        }
+    }
+    copied
+}
+
 fn copy_item_to_clipboard(
     item: &ClipRow,
     store: &Store,
     last_digests: &Mutex<LastDigests>,
     clipboard: &gtk::Clipboard,
 ) -> bool {
-    store.touch(item.id);
-    if item.kind == "image" {
-        if let Some(ref p) = item.image_path {
-            if let Ok(pb) = Pixbuf::from_file(p) {
-                lock(last_digests).image = item.sha256.clone();
-                clipboard.set_image(&pb);
-                clipboard.store();
-                return true;
-            }
-        }
-        false
-    } else {
-        lock(last_digests).text = item.sha256.clone();
-        clipboard.set_text(&item.content);
-        clipboard.store();
+    if set_item_on_clipboard(item, last_digests, clipboard) {
+        store.touch(item.id);
         true
+    } else {
+        false
     }
 }
 
@@ -71,15 +92,46 @@ fn capture_current_clipboard(
     cfg: &Config,
     last_digests: &Mutex<LastDigests>,
 ) -> (Option<String>, bool) {
+    // Use a single targets round-trip instead of multiple blocking wait_is_* calls
+    // so slow clipboard owners (browsers, IDEs, office apps) don't stall the UI.
+    let Some(targets) = clipboard.wait_for_targets() else {
+        return (None, false);
+    };
+
     let secret_hint = gdk::Atom::intern("x-kde-passwordManagerHint");
-    if clipboard.wait_is_target_available(&secret_hint) {
+    if targets.contains(&secret_hint) {
         return (None, false);
     }
+
+    let has_text = [
+        "UTF8_STRING",
+        "STRING",
+        "TEXT",
+        "COMPOUND_TEXT",
+        "text/plain",
+        "text/plain;charset=utf-8",
+        "text/plain;charset=UTF-8",
+    ]
+    .iter()
+    .any(|name| targets.contains(&gdk::Atom::intern(name)));
+
+    let has_image = cfg.capture_images
+        && [
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+            "image/gif",
+            "image/bmp",
+            "image/tiff",
+            "image/x-bmp",
+        ]
+        .iter()
+        .any(|name| targets.contains(&gdk::Atom::intern(name)));
 
     let mut pushed_text = None;
     let mut changed = false;
 
-    if clipboard.wait_is_text_available() {
+    if has_text {
         if let Some(txt) = clipboard.wait_for_text() {
             let s = txt.to_string();
             if !s.trim().is_empty() && s.len() <= MAX_TEXT_BYTES {
@@ -104,7 +156,7 @@ fn capture_current_clipboard(
         }
     }
 
-    if cfg.capture_images && clipboard.wait_is_image_available() {
+    if has_image {
         if let Some(pb) = clipboard.wait_for_image() {
             if let Some((png, digest)) = pixbuf_png_digest(&pb) {
                 let is_diff = {
@@ -128,24 +180,35 @@ fn capture_current_clipboard(
 
 fn trigger_auto_paste(ui_bus: UiBus) {
     thread::spawn(move || {
-        thread::sleep(Duration::from_millis(120));
+        // Give the window manager and target browser/app time to restore focus.
+        thread::sleep(Duration::from_millis(220));
         let is_wayland = env::var("XDG_SESSION_TYPE")
             .map(|v| v.eq_ignore_ascii_case("wayland"))
             .unwrap_or(false);
+        let tool = if is_wayland { "wtype" } else { "xdotool" };
         let res = if is_wayland {
             std::process::Command::new("wtype")
                 .args(["-M", "ctrl", "v", "-m", "ctrl"])
                 .status()
         } else {
             std::process::Command::new("xdotool")
-                .args(["key", "ctrl+v"])
+                .args(["key", "--clearmodifiers", "ctrl+v"])
                 .status()
         };
-        if let Err(err) = res {
-            if err.kind() == std::io::ErrorKind::NotFound {
-                let tool = if is_wayland { "wtype" } else { "xdotool" };
+        match res {
+            Ok(status) if !status.success() => {
+                let code = status.code().unwrap_or(-1);
+                ui_bus.send(UiEvent::Status(format!(
+                    "Auto-paste failed ({tool} exit {code})"
+                )));
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 ui_bus.send(UiEvent::Status(format!("Install {tool} for auto-paste")));
             }
+            Err(err) => {
+                ui_bus.send(UiEvent::Status(format!("Auto-paste error: {err}")));
+            }
+            Ok(_) => {}
         }
     });
 }
@@ -867,6 +930,7 @@ pub(crate) fn run() {
     let row_states: RowStateList = Rc::new(RefCell::new(Vec::new()));
     let alt_badges: Rc<RefCell<Vec<gtk::Label>>> = Rc::new(RefCell::new(Vec::new()));
 
+    let pending_quit_scheduled = Rc::new(Cell::new(false));
     let close_or_hide = {
         let cfg = cfg.clone();
         let listbox = listbox.clone();
@@ -874,19 +938,48 @@ pub(crate) fn run() {
         let row_states = row_states.clone();
         let alt_badges = alt_badges.clone();
         let alt_held = alt_held.clone();
+        let pending_quit_scheduled = pending_quit_scheduled.clone();
         move |w: &gtk::Window| {
             alt_held.set(false);
-            let keep_bg = lock(&cfg).keep_in_background;
+            let (keep_bg, do_auto_paste) = {
+                let c = lock(&cfg);
+                (c.keep_in_background, c.auto_paste)
+            };
             w.hide();
+            if let Some(display) = gdk::Display::default() {
+                display.flush();
+            }
             if keep_bg {
-                for child in listbox.children() {
-                    listbox.remove(&child);
-                }
-                row_items.borrow_mut().clear();
-                row_states.borrow_mut().clear();
-                alt_badges.borrow_mut().clear();
-            } else {
-                gtk::main_quit();
+                // Defer widget teardown so unmap/focus return isn't blocked by many rows.
+                let w_c = w.clone();
+                let lb = listbox.clone();
+                let ri = row_items.clone();
+                let rs = row_states.clone();
+                let ab = alt_badges.clone();
+                glib::idle_add_local(move || {
+                    if !w_c.is_visible() {
+                        for child in lb.children() {
+                            lb.remove(&child);
+                        }
+                        ri.borrow_mut().clear();
+                        rs.borrow_mut().clear();
+                        ab.borrow_mut().clear();
+                    }
+                    glib::ControlFlow::Break
+                });
+            } else if !pending_quit_scheduled.get() {
+                // Allow clipboard transfer and auto-paste keystroke to finish before exiting.
+                pending_quit_scheduled.set(true);
+                let delay_ms = if do_auto_paste { 450 } else { 150 };
+                let w_c = w.clone();
+                let pq = pending_quit_scheduled.clone();
+                glib::timeout_add_local(Duration::from_millis(delay_ms), move || {
+                    pq.set(false);
+                    if !w_c.is_visible() {
+                        gtk::main_quit();
+                    }
+                    glib::ControlFlow::Break
+                });
             }
         }
     };
@@ -1237,11 +1330,18 @@ pub(crate) fn run() {
         move |w: &gtk::Window, idx: usize| {
             let item = row_items.borrow().get(idx).cloned();
             if let Some(item) = item {
-                if copy_item_to_clipboard(&item, &store, &last_digests, &clipboard) {
-                    if lock(&cfg).auto_paste {
+                if set_item_on_clipboard(&item, &last_digests, &clipboard) {
+                    let do_paste = lock(&cfg).auto_paste;
+                    close_fn(w);
+                    if do_paste {
                         trigger_auto_paste(ui_bus.clone());
                     }
-                    close_fn(w);
+                    let store_c = store.clone();
+                    let id = item.id;
+                    glib::idle_add_local(move || {
+                        store_c.touch(id);
+                        glib::ControlFlow::Break
+                    });
                 }
             }
         }
@@ -1923,18 +2023,6 @@ pub(crate) fn run() {
                                         .map(|t| t.elapsed() < Duration::from_millis(260))
                                         .unwrap_or(false);
                                     if !bounced {
-                                        if !paused.load(Ordering::Relaxed) {
-                                            let c = lock(&cfg).clone();
-                                            let (pushed, _) = capture_current_clipboard(
-                                                &clipboard,
-                                                &store,
-                                                &c,
-                                                &last_digests,
-                                            );
-                                            if let Some(p) = pushed {
-                                                let _ = cmd_tx.send(SyncCmd::PushText(p));
-                                            }
-                                        }
                                         if !search_entry.text().is_empty() {
                                             search_entry.set_text("");
                                         }
@@ -1947,23 +2035,40 @@ pub(crate) fn run() {
                                         win.show_all();
                                         win.present();
                                         search_entry.grab_focus();
+                                        if !paused.load(Ordering::Relaxed) {
+                                            let clipboard_c = clipboard.clone();
+                                            let store_c = store.clone();
+                                            let cfg_c = cfg.clone();
+                                            let digests_c = last_digests.clone();
+                                            let cmd_tx_c = cmd_tx.clone();
+                                            let ui_bus_c = ui_bus_drain.clone();
+                                            let win_c = win.clone();
+                                            let paused_c = paused.clone();
+                                            glib::idle_add_local(move || {
+                                                if !paused_c.load(Ordering::Relaxed) {
+                                                    let c = lock(&cfg_c).clone();
+                                                    let (pushed, changed) =
+                                                        capture_current_clipboard(
+                                                            &clipboard_c,
+                                                            &store_c,
+                                                            &c,
+                                                            &digests_c,
+                                                        );
+                                                    if let Some(p) = pushed {
+                                                        let _ = cmd_tx_c.send(SyncCmd::PushText(p));
+                                                    }
+                                                    if changed && win_c.is_visible() {
+                                                        ui_bus_c.send(UiEvent::Refresh);
+                                                    }
+                                                }
+                                                glib::ControlFlow::Break
+                                            });
+                                        }
                                     }
                                 }
                             }
                             UiEvent::ShowWindow => {
                                 last_focus_hide.set(None);
-                                if !paused.load(Ordering::Relaxed) {
-                                    let c = lock(&cfg).clone();
-                                    let (pushed, _) = capture_current_clipboard(
-                                        &clipboard,
-                                        &store,
-                                        &c,
-                                        &last_digests,
-                                    );
-                                    if let Some(p) = pushed {
-                                        let _ = cmd_tx.send(SyncCmd::PushText(p));
-                                    }
-                                }
                                 if !search_entry.text().is_empty() {
                                     search_entry.set_text("");
                                 }
@@ -1976,6 +2081,34 @@ pub(crate) fn run() {
                                 win.show_all();
                                 win.present();
                                 search_entry.grab_focus();
+                                if !paused.load(Ordering::Relaxed) {
+                                    let clipboard_c = clipboard.clone();
+                                    let store_c = store.clone();
+                                    let cfg_c = cfg.clone();
+                                    let digests_c = last_digests.clone();
+                                    let cmd_tx_c = cmd_tx.clone();
+                                    let ui_bus_c = ui_bus_drain.clone();
+                                    let win_c = win.clone();
+                                    let paused_c = paused.clone();
+                                    glib::idle_add_local(move || {
+                                        if !paused_c.load(Ordering::Relaxed) {
+                                            let c = lock(&cfg_c).clone();
+                                            let (pushed, changed) = capture_current_clipboard(
+                                                &clipboard_c,
+                                                &store_c,
+                                                &c,
+                                                &digests_c,
+                                            );
+                                            if let Some(p) = pushed {
+                                                let _ = cmd_tx_c.send(SyncCmd::PushText(p));
+                                            }
+                                            if changed && win_c.is_visible() {
+                                                ui_bus_c.send(UiEvent::Refresh);
+                                            }
+                                        }
+                                        glib::ControlFlow::Break
+                                    });
+                                }
                             }
                             UiEvent::ShowSettings => {
                                 last_focus_hide.set(None);
@@ -2013,6 +2146,7 @@ pub(crate) fn run() {
                                     || s.contains("Wrong")
                                     || s.contains("Code changed")
                                     || s.starts_with("Install")
+                                    || s.starts_with("Auto-paste")
                                 {
                                     ctx.add_class("dot-error");
                                     btn_pair.style_context().remove_class("paired-btn");
