@@ -24,6 +24,293 @@ fn escape_sql_like(input: &str) -> String {
     out
 }
 
+fn strip_html_comments_and_non_content(html: &str) -> String {
+    let mut s = html.to_string();
+    while let Some(start) = s.find("<!--") {
+        if let Some(end) = s[start + 4..].find("-->") {
+            s.replace_range(start..start + 4 + end + 3, "");
+        } else {
+            s.truncate(start);
+            break;
+        }
+    }
+    for tag in ["style", "script", "head"] {
+        let open = format!("<{tag}");
+        let close = format!("</{tag}>");
+        let lower = s.to_ascii_lowercase();
+        let lc_bytes = lower.as_bytes();
+        let mut out = String::with_capacity(s.len());
+        let mut cur = 0;
+        while cur < s.len() {
+            if let Some(rel) = lower[cur..].find(&open) {
+                let start = cur + rel;
+                let after = start + open.len();
+                let is_boundary = lc_bytes
+                    .get(after)
+                    .map(|b| b.is_ascii_whitespace() || *b == b'>' || *b == b'/')
+                    .unwrap_or(false);
+                if !is_boundary {
+                    out.push_str(&s[cur..after]);
+                    cur = after;
+                    continue;
+                }
+                out.push_str(&s[cur..start]);
+                if let Some(end_rel) = lower[after..].find(&close) {
+                    cur = after + end_rel + close.len();
+                } else {
+                    cur = s.len();
+                }
+            } else {
+                out.push_str(&s[cur..]);
+                break;
+            }
+        }
+        s = out;
+    }
+    s
+}
+
+fn normalize_css_color(raw: &str) -> Option<String> {
+    let v = raw
+        .trim()
+        .trim_end_matches("!important")
+        .trim()
+        .to_ascii_lowercase();
+    if v.is_empty()
+        || matches!(
+            v.as_str(),
+            "inherit" | "initial" | "unset" | "revert" | "currentcolor" | "transparent" | "none"
+        )
+    {
+        return None;
+    }
+    if v.starts_with("rgba(") && v.ends_with(')') {
+        let inner = &v[5..v.len() - 1];
+        if let Some(alpha) = inner.split(',').nth(3) {
+            if alpha.trim().parse::<f64>().ok() == Some(0.0) {
+                return None;
+            }
+        }
+    }
+    Some(v.split_whitespace().collect::<String>())
+}
+
+fn css_style_is_rich(
+    style: &str,
+    fg_colors: &mut Vec<String>,
+    bg_colors: &mut Vec<String>,
+) -> bool {
+    for decl in style.split(';') {
+        let Some((prop, val)) = decl.split_once(':') else {
+            continue;
+        };
+        let prop = prop.trim().to_ascii_lowercase();
+        let val = val
+            .trim()
+            .trim_end_matches("!important")
+            .trim()
+            .to_ascii_lowercase();
+        match prop.as_str() {
+            "font-weight" => {
+                if matches!(val.as_str(), "bold" | "bolder" | "600" | "700" | "800" | "900") {
+                    return true;
+                }
+            }
+            "font-style" => {
+                if matches!(val.as_str(), "italic" | "oblique") {
+                    return true;
+                }
+            }
+            "text-decoration" | "text-decoration-line" => {
+                if val.contains("underline")
+                    || val.contains("line-through")
+                    || val.contains("overline")
+                {
+                    return true;
+                }
+            }
+            "color" => {
+                if let Some(c) = normalize_css_color(&val) {
+                    if !fg_colors.contains(&c) {
+                        fg_colors.push(c);
+                    }
+                }
+            }
+            "background-color" => {
+                if let Some(c) = normalize_css_color(&val) {
+                    if !bg_colors.contains(&c) {
+                        bg_colors.push(c);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    fg_colors.len() >= 2 || bg_colors.len() >= 2
+}
+
+fn extract_attr_value(attrs: &str, attr_name: &str) -> Option<String> {
+    let lower = attrs.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = lower[start..].find(attr_name) {
+        let pos = start + rel;
+        let prev_ok = pos == 0
+            || bytes[pos - 1].is_ascii_whitespace()
+            || bytes[pos - 1] == b'"'
+            || bytes[pos - 1] == b'\'';
+        let after = pos + attr_name.len();
+        if !prev_ok {
+            start = after;
+            continue;
+        }
+        let rest_orig = &attrs[after..];
+        let rest_trim = rest_orig.trim_start();
+        if let Some(after_eq) = rest_trim.strip_prefix('=') {
+            let v = after_eq.trim_start();
+            if let Some(stripped) = v.strip_prefix('"') {
+                if let Some(end) = stripped.find('"') {
+                    return Some(stripped[..end].to_string());
+                }
+            } else if let Some(stripped) = v.strip_prefix('\'') {
+                if let Some(end) = stripped.find('\'') {
+                    return Some(stripped[..end].to_string());
+                }
+            } else {
+                let end = v.find(|c: char| c.is_ascii_whitespace()).unwrap_or(v.len());
+                return Some(v[..end].to_string());
+            }
+        }
+        start = after;
+    }
+    None
+}
+
+/// Returns true only when clipboard HTML carries actual visual/semantic formatting,
+/// ignoring boilerplate wrappers emitted by browsers/editors on plain text copies.
+pub(crate) fn is_meaningful_html(html: &str) -> bool {
+    let cleaned = strip_html_comments_and_non_content(html);
+    let bytes = cleaned.as_bytes();
+    let mut fg_colors: Vec<String> = Vec::new();
+    let mut bg_colors: Vec<String> = Vec::new();
+    let mut i = 0;
+
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let Some(close_rel) = cleaned[i + 1..].find('>') else {
+            break;
+        };
+        let inner = cleaned[i + 1..i + 1 + close_rel].trim();
+        i += close_rel + 2;
+        if inner.is_empty() || inner.starts_with('/') || inner.starts_with('!') {
+            continue;
+        }
+        let name_end = inner
+            .find(|c: char| c.is_ascii_whitespace() || c == '/')
+            .unwrap_or(inner.len());
+        let tag_name = inner[..name_end].to_ascii_lowercase();
+        let attrs = &inner[name_end..];
+
+        match tag_name.as_str() {
+            "b" | "strong" | "i" | "em" | "u" | "s" | "del" | "ins" | "mark" | "sup" | "sub"
+            | "code" | "kbd" | "samp" | "var" | "blockquote" | "h1" | "h2" | "h3" | "h4" | "h5"
+            | "h6" | "ul" | "ol" | "li" | "dl" | "dt" | "dd" | "table" | "thead" | "tbody"
+            | "tfoot" | "tr" | "td" | "th" | "img" | "hr" | "figure" | "figcaption" => return true,
+            "a" => {
+                if let Some(href) = extract_attr_value(attrs, "href") {
+                    if !href.trim().is_empty() {
+                        return true;
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        if let Some(style) = extract_attr_value(attrs, "style") {
+            if css_style_is_rich(&style, &mut fg_colors, &mut bg_colors) {
+                return true;
+            }
+        }
+    }
+
+    false
+}
+
+fn has_rtf_control_word(rtf: &str, word: &str, reject_zero: bool) -> bool {
+    let bytes = rtf.as_bytes();
+    let wbytes = word.as_bytes();
+    let mut i = 0;
+    while i + wbytes.len() < bytes.len() {
+        if bytes[i] == b'\\' && bytes[i + 1..].starts_with(wbytes) {
+            let after = i + 1 + wbytes.len();
+            if i > 0 && bytes[i - 1] == b'\\' {
+                i += 2;
+                continue;
+            }
+            match bytes.get(after) {
+                Some(b) if b.is_ascii_alphabetic() => {}
+                Some(b'0') if reject_zero => {}
+                _ => return true,
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Returns true only when clipboard RTF carries actual rich formatting
+/// rather than a plain-text wrapper header.
+pub(crate) fn is_meaningful_rtf(rtf: &str) -> bool {
+    let trimmed = rtf.trim_start();
+    if !trimmed.to_ascii_lowercase().starts_with("{\\rtf") {
+        return false;
+    }
+    if ["b", "i", "ul", "strike", "super", "sub"]
+        .iter()
+        .any(|w| has_rtf_control_word(trimmed, w, true))
+    {
+        return true;
+    }
+    if ["trowd", "listtext", "pntext"]
+        .iter()
+        .any(|w| has_rtf_control_word(trimmed, w, false))
+    {
+        return true;
+    }
+    if trimmed.contains("HYPERLINK") {
+        return true;
+    }
+    // Count distinct non-zero \cfN foreground color references.
+    let bytes = trimmed.as_bytes();
+    let mut colors: Vec<u32> = Vec::new();
+    let mut i = 0;
+    while i + 4 < bytes.len() {
+        if bytes[i] == b'\\' && bytes[i + 1] == b'c' && bytes[i + 2] == b'f' {
+            let mut j = i + 3;
+            let mut num: u32 = 0;
+            let mut digits = false;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                digits = true;
+                num = num.saturating_mul(10).saturating_add((bytes[j] - b'0') as u32);
+                j += 1;
+            }
+            if digits && num > 0 && !colors.contains(&num) {
+                colors.push(num);
+                if colors.len() >= 2 {
+                    return true;
+                }
+            }
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    false
+}
+
 #[derive(Default)]
 pub(crate) struct LastDigests {
     pub(crate) text: String,
@@ -41,11 +328,26 @@ pub(crate) struct ClipRow {
     pub(crate) sha256: String,
     pub(crate) pinned: bool,
     pub(crate) source: String,
+    pub(crate) tag: Option<String>,
 }
 
 impl ClipRow {
+    pub(crate) fn has_meaningful_html(&self) -> bool {
+        self.html_content
+            .as_deref()
+            .map(is_meaningful_html)
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn has_meaningful_rtf(&self) -> bool {
+        self.rtf_content
+            .as_deref()
+            .map(is_meaningful_rtf)
+            .unwrap_or(false)
+    }
+
     pub(crate) fn has_rich_text(&self) -> bool {
-        self.html_content.is_some() || self.rtf_content.is_some()
+        self.has_meaningful_html() || self.has_meaningful_rtf()
     }
 }
 
@@ -74,6 +376,7 @@ impl Store {
                 sha256 TEXT UNIQUE NOT NULL,
                 pinned INTEGER NOT NULL DEFAULT 0,
                 source TEXT NOT NULL DEFAULT 'local',
+                tag TEXT,
                 last_used REAL NOT NULL
             );",
         )?;
@@ -85,9 +388,38 @@ impl Store {
         let _ = conn.execute("ALTER TABLE clips ADD COLUMN html_content TEXT", []);
         let _ = conn.execute("ALTER TABLE clips ADD COLUMN rtf_content TEXT", []);
         let _ = conn.execute("ALTER TABLE clips ADD COLUMN image_path TEXT", []);
+        let _ = conn.execute("ALTER TABLE clips ADD COLUMN tag TEXT", []);
+        Self::scrub_bogus_rich_text(&conn);
         Ok(Self {
             conn: Mutex::new(conn),
         })
+    }
+
+    fn scrub_bogus_rich_text(conn: &Connection) {
+        let rows: Vec<(i64, String, Option<String>, Option<String>)> = conn
+            .prepare(
+                "SELECT id, content, html_content, rtf_content FROM clips \
+                 WHERE html_content IS NOT NULL OR rtf_content IS NOT NULL",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                    .map(|it| it.filter_map(Result::ok).collect())
+            })
+            .unwrap_or_default();
+        for (id, content, html_opt, rtf_opt) in rows {
+            let new_html = html_opt.filter(|h| is_meaningful_html(h));
+            let new_rtf = rtf_opt.filter(|r| is_meaningful_rtf(r));
+            let new_digest = Self::text_digest(&content, new_html.as_deref(), new_rtf.as_deref());
+            let _ = conn.execute(
+                "UPDATE OR IGNORE clips SET html_content = ?1, rtf_content = ?2, sha256 = ?3 WHERE id = ?4",
+                params![new_html, new_rtf, new_digest, id],
+            );
+            // If UPDATE OR IGNORE skipped due to sha256 collision, still clear the bogus columns.
+            let _ = conn.execute(
+                "UPDATE clips SET html_content = ?1, rtf_content = ?2 WHERE id = ?3",
+                params![new_html, new_rtf, id],
+            );
+        }
     }
 
     pub(crate) fn text_digest(text: &str, html: Option<&str>, rtf: Option<&str>) -> String {
@@ -117,8 +449,12 @@ impl Store {
         if text.trim().is_empty() || text.len() > MAX_TEXT_BYTES {
             return false;
         }
-        let html = html.filter(|s| !s.trim().is_empty() && s.len() <= MAX_TEXT_BYTES);
-        let rtf = rtf.filter(|s| !s.trim().is_empty() && s.len() <= MAX_TEXT_BYTES);
+        let html = html.filter(|s| {
+            !s.trim().is_empty() && s.len() <= MAX_TEXT_BYTES && is_meaningful_html(s)
+        });
+        let rtf = rtf.filter(|s| {
+            !s.trim().is_empty() && s.len() <= MAX_TEXT_BYTES && is_meaningful_rtf(s)
+        });
         let digest = Self::text_digest(text, html, rtf);
         let ts = now_secs();
         let conn = lock(&self.conn);
@@ -198,7 +534,7 @@ impl Store {
     pub(crate) fn list(&self, query: &str, filter: &str) -> Vec<ClipRow> {
         let conn = lock(&self.conn);
         let mut sql = String::from(
-            "SELECT id, kind, content, html_content, rtf_content, image_path, sha256, pinned, source FROM clips WHERE 1=1",
+            "SELECT id, kind, content, html_content, rtf_content, image_path, sha256, pinned, source, tag FROM clips WHERE 1=1",
         );
         if filter == "pinned" {
             sql.push_str(" AND pinned = 1");
@@ -208,8 +544,11 @@ impl Store {
             sql.push_str(" AND kind = 'image'");
         }
         let q = query.trim().to_lowercase();
+        let q_unhash = q.strip_prefix('#').unwrap_or(&q).to_string();
         if !q.is_empty() {
-            sql.push_str(r" AND LOWER(content) LIKE ?1 ESCAPE '\'");
+            sql.push_str(
+                r" AND (LOWER(content) LIKE ?1 ESCAPE '\' OR LOWER(COALESCE(tag, '')) LIKE ?2 ESCAPE '\')",
+            );
         }
         sql.push_str(" ORDER BY pinned DESC, last_used DESC LIMIT 120");
 
@@ -227,6 +566,7 @@ impl Store {
                 sha256: r.get(6)?,
                 pinned: r.get::<_, i64>(7)? != 0,
                 source: r.get(8)?,
+                tag: r.get(9)?,
             })
         };
 
@@ -236,7 +576,8 @@ impl Store {
                 .unwrap_or_default()
         } else {
             let pat = format!("%{}%", escape_sql_like(&q));
-            stmt.query_map(params![pat], map_row)
+            let tag_pat = format!("%{}%", escape_sql_like(&q_unhash));
+            stmt.query_map(params![pat, tag_pat], map_row)
                 .map(|rows| rows.filter_map(Result::ok).collect())
                 .unwrap_or_default()
         }
@@ -245,7 +586,7 @@ impl Store {
     pub(crate) fn get_by_id(&self, id: i64) -> Option<ClipRow> {
         let conn = lock(&self.conn);
         conn.query_row(
-            "SELECT id, kind, content, html_content, rtf_content, image_path, sha256, pinned, source FROM clips WHERE id = ?1",
+            "SELECT id, kind, content, html_content, rtf_content, image_path, sha256, pinned, source, tag FROM clips WHERE id = ?1",
             params![id],
             |r| {
                 Ok(ClipRow {
@@ -258,6 +599,7 @@ impl Store {
                     sha256: r.get(6)?,
                     pinned: r.get::<_, i64>(7)? != 0,
                     source: r.get(8)?,
+                    tag: r.get(9)?,
                 })
             },
         )
@@ -277,6 +619,24 @@ impl Store {
         let _ = conn.execute(
             "UPDATE clips SET pinned = 1 - pinned WHERE id = ?1",
             params![id],
+        );
+    }
+
+    pub(crate) fn set_tag(&self, id: i64, raw_tag: &str) {
+        let collapsed: String = raw_tag
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let trimmed = collapsed.trim().trim_start_matches('#').trim();
+        let clean: Option<String> = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.chars().take(32).collect())
+        };
+        let conn = lock(&self.conn);
+        let _ = conn.execute(
+            "UPDATE clips SET tag = ?1 WHERE id = ?2",
+            params![clean, id],
         );
     }
 

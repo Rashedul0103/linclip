@@ -122,6 +122,7 @@ row.mintclip-row:selected { background: {{ACCENT_SOFT}}; border-color: {{ACCENT_
 .quick-num { background: #EFEFF2; color: #181A1F; border: 1px solid #CFD4DE; border-radius: 6px; min-width: 22px; min-height: 22px; padding: 0 5px; font-size: 11px; font-weight: 700; }
 .badge-pin, .badge-phone { background: {{ACCENT_SOFT}}; color: {{ACCENT_TEXT}}; border-radius: 99px; padding: 1px 7px; font-size: 10px; font-weight: 700; }
 .badge-muted { background: #EFEFF2; color: #646A78; border-radius: 99px; padding: 1px 7px; font-size: 10px; font-weight: 700; }
+.badge-tag { background: #E6F4EA; color: #137333; border: 1px solid #CEEAD6; border-radius: 99px; padding: 1px 7px; font-size: 10px; font-weight: 700; }
 .float-actions { background: #FFFFFF; border: 1px solid #E2E4E9; border-radius: 8px; padding: 2px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12); }
 .section-label { color: #646A78; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; }
 .settings-card { background: #FFFFFF; border: 1px solid #E2E4E9; border-radius: 10px; padding: 2px 0; }
@@ -207,6 +208,7 @@ row.mintclip-row:selected { background: {{ACCENT_SOFT}}; border-color: {{ACCENT_
 .quick-num { background: #2A303C; color: #F1F3F7; border: 1px solid #3E4656; border-radius: 6px; min-width: 22px; min-height: 22px; padding: 0 5px; font-size: 11px; font-weight: 700; }
 .badge-pin, .badge-phone { background: {{ACCENT_SOFT}}; color: {{ACCENT_TEXT}}; border-radius: 99px; padding: 1px 7px; font-size: 10px; font-weight: 700; }
 .badge-muted { background: #1C1F26; color: #949BA8; border-radius: 99px; padding: 1px 7px; font-size: 10px; font-weight: 700; }
+.badge-tag { background: rgba(52, 211, 153, 0.16); color: #6EE7B7; border: 1px solid rgba(52, 211, 153, 0.34); border-radius: 99px; padding: 1px 7px; font-size: 10px; font-weight: 700; }
 .float-actions { background: #21252E; border: 1px solid #2E3340; border-radius: 8px; padding: 2px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); }
 .section-label { color: #949BA8; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; }
 .settings-card { background: #21252E; border: 1px solid #2E3340; border-radius: 10px; padding: 2px 0; }

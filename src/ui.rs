@@ -20,7 +20,7 @@ use crate::config::{
     MAX_IMAGE_BYTES, MAX_IMAGE_DIM, MAX_IMAGE_PIXELS, MAX_TEXT_BYTES,
 };
 use crate::picker::{filter_items, EMOJIS, SYMBOLS};
-use crate::store::{ClipRow, LastDigests, Store};
+use crate::store::{is_meaningful_html, is_meaningful_rtf, ClipRow, LastDigests, Store};
 use crate::sync::{probe_gboard_routes, spawn_sync_worker, SyncCmd};
 use crate::theme::{
     apply_theme, draw_rounded_rect, icon_button, icon_toggle_button, load_app_icon_pixbuf,
@@ -111,10 +111,12 @@ fn set_item_on_clipboard(
             gtk::TargetEntry::new("STRING", gtk::TargetFlags::empty(), 0),
             gtk::TargetEntry::new("TEXT", gtk::TargetFlags::empty(), 0),
         ];
-        if item.html_content.is_some() {
+        let has_html = item.has_meaningful_html();
+        let has_rtf = item.has_meaningful_rtf();
+        if has_html {
             targets.push(gtk::TargetEntry::new("text/html", gtk::TargetFlags::empty(), 1));
         }
-        if item.rtf_content.is_some() {
+        if has_rtf {
             targets.push(gtk::TargetEntry::new("text/rtf", gtk::TargetFlags::empty(), 2));
             targets.push(gtk::TargetEntry::new(
                 "application/rtf",
@@ -123,8 +125,16 @@ fn set_item_on_clipboard(
             ));
         }
         let plain_data = item.content.clone();
-        let html_data = item.html_content.clone();
-        let rtf_data = item.rtf_content.clone();
+        let html_data = if has_html {
+            item.html_content.clone()
+        } else {
+            None
+        };
+        let rtf_data = if has_rtf {
+            item.rtf_content.clone()
+        } else {
+            None
+        };
         let ok = clipboard.set_with_data(&targets, move |_, sel, info| match info {
             0 => {
                 if !sel.set_text(&plain_data) {
@@ -235,10 +245,13 @@ fn capture_current_clipboard(
             if !s.trim().is_empty() && s.len() <= MAX_TEXT_BYTES {
                 let html = if has_html {
                     read_clipboard_target_text(clipboard, "text/html")
+                        .filter(|h| is_meaningful_html(h))
                 } else {
                     None
                 };
-                let rtf = rtf_atom_name.and_then(|name| read_clipboard_target_text(clipboard, name));
+                let rtf = rtf_atom_name
+                    .and_then(|name| read_clipboard_target_text(clipboard, name))
+                    .filter(|r| is_meaningful_rtf(r));
                 let d = Store::text_digest(&s, html.as_deref(), rtf.as_deref());
                 let is_diff = {
                     let mut g = lock(last_digests);
@@ -418,6 +431,79 @@ fn update_row_actions(states: &[(gtk::Box, Rc<Cell<bool>>, Rc<Cell<bool>>)], sel
     for (idx, (act_box, row_hov, btn_hov)) in states.iter().enumerate() {
         let show = row_hov.get() || btn_hov.get() || selected == Some(idx as i32);
         act_box.set_opacity(if show { 1.0 } else { 0.0 });
+    }
+}
+
+fn open_tag_dialog(
+    parent: &gtk::Window,
+    current_tag: Option<&str>,
+    modal_open: &Rc<Cell<bool>>,
+    store: &Arc<Store>,
+    cid: i64,
+    ui_bus: &UiBus,
+) {
+    modal_open.set(true);
+    let has_existing = current_tag.map(|t| !t.trim().is_empty()).unwrap_or(false);
+    let title = if has_existing { "Edit tag" } else { "Add tag" };
+    let dialog = gtk::Dialog::with_buttons(
+        Some(title),
+        Some(parent),
+        gtk::DialogFlags::MODAL,
+        &[
+            ("Cancel", gtk::ResponseType::Cancel),
+            ("Save tag", gtk::ResponseType::Accept),
+        ],
+    );
+    if has_existing {
+        dialog.add_button("Remove", gtk::ResponseType::Reject);
+    }
+    dialog.set_default_response(gtk::ResponseType::Accept);
+    dialog.set_keep_above(true);
+    dialog.set_default_size(300, -1);
+
+    let area = dialog.content_area();
+    area.set_spacing(8);
+    area.set_margin_top(12);
+    area.set_margin_bottom(8);
+    area.set_margin_start(14);
+    area.set_margin_end(14);
+
+    let desc = gtk::Label::new(Some("Label this clip so you can remember & search it:"));
+    desc.set_halign(gtk::Align::Start);
+    desc.set_xalign(0.0);
+    desc.set_line_wrap(true);
+    desc.style_context().add_class("setting-desc");
+
+    let entry = gtk::Entry::new();
+    entry.set_placeholder_text(Some("e.g. API key, Wi-Fi, Address"));
+    entry.set_max_length(32);
+    entry.set_activates_default(true);
+    entry.style_context().add_class("mintclip-input");
+    if let Some(tag) = current_tag {
+        entry.set_text(tag);
+        entry.select_region(0, -1);
+    }
+
+    area.pack_start(&desc, false, false, 0);
+    area.pack_start(&entry, false, false, 0);
+    area.show_all();
+    entry.grab_focus();
+
+    let resp = dialog.run();
+    let val = entry.text().to_string();
+    dialog.close();
+    modal_open.set(false);
+
+    match resp {
+        gtk::ResponseType::Accept => {
+            store.set_tag(cid, &val);
+            ui_bus.send(UiEvent::Refresh);
+        }
+        gtk::ResponseType::Reject => {
+            store.set_tag(cid, "");
+            ui_bus.send(UiEvent::Refresh);
+        }
+        _ => {}
     }
 }
 
@@ -631,6 +717,9 @@ pub(crate) fn run() {
     }
     top_bar.pack_start(&mode_track, false, false, 0);
 
+    let btn_search = icon_toggle_button("edit-find-symbolic", "Search (Ctrl+F)");
+    top_bar.pack_start(&btn_search, false, false, 0);
+
     let btn_settings = icon_button("preferences-system-symbolic", "Settings");
     let btn_pause = icon_toggle_button("media-playback-pause-symbolic", "Pause capture");
     let btn_clear = icon_button("edit-clear-symbolic", "Clear all unpinned clips");
@@ -640,8 +729,10 @@ pub(crate) fn run() {
     main_header.pack_start(&top_bar, false, false, 0);
 
     let search_entry = gtk::SearchEntry::new();
-    search_entry.set_placeholder_text(Some("Search clips…  Enter to paste"));
+    search_entry.set_placeholder_text(Some("Search clips or tags…  Enter to paste"));
     search_entry.style_context().add_class("mintclip-search");
+    search_entry.set_no_show_all(true);
+    search_entry.set_visible(false);
     main_header.pack_start(&search_entry, false, false, 0);
 
     let filter_track = gtk::Box::new(gtk::Orientation::Horizontal, 2);
@@ -1230,6 +1321,7 @@ pub(crate) fn run() {
         let thumb_cache = thumb_cache.clone();
         let large_thumb_cache = large_thumb_cache.clone();
         let alt_held = alt_held.clone();
+        let modal_open = modal_open.clone();
         let menu_open = menu_open.clone();
         let active_menu = active_menu.clone();
         let cmd_tx = cmd_tx.clone();
@@ -1291,13 +1383,19 @@ pub(crate) fn run() {
                 actions.set_valign(gtk::Align::Start);
                 actions.set_opacity(0.0);
 
+                let star_tip = match (r.pinned, r.tag.is_some()) {
+                    (true, true) => "Unpin clip  ·  Right-click to edit tag",
+                    (true, false) => "Unpin clip  ·  Right-click to add tag",
+                    (false, true) => "Pin clip  ·  Right-click to edit tag",
+                    (false, false) => "Pin clip  ·  Right-click to add tag",
+                };
                 let btn_p = icon_button(
                     if r.pinned {
                         "starred-symbolic"
                     } else {
                         "non-starred-symbolic"
                     },
-                    if r.pinned { "Unpin clip" } else { "Pin clip" },
+                    star_tip,
                 );
                 if r.pinned {
                     btn_p.style_context().add_class("action-pinned");
@@ -1309,6 +1407,83 @@ pub(crate) fn run() {
                     st_c.toggle_pin(cid);
                     ubus_p.send(UiEvent::Refresh);
                 });
+                {
+                    let cur_tag = r.tag.clone();
+                    let st_t = store.clone();
+                    let ubus_t = ui_bus.clone();
+                    let modal_open_t = modal_open.clone();
+                    let menu_open_t = menu_open.clone();
+                    let active_menu_t = active_menu.clone();
+                    btn_p.connect_button_press_event(move |btn, ev| {
+                        if ev.button() != 3 {
+                            return glib::Propagation::Proceed;
+                        }
+                        if let Some(prev) = active_menu_t.borrow_mut().take() {
+                            prev.popdown();
+                        }
+                        let menu = gtk::Menu::new();
+                        let has_tag = cur_tag
+                            .as_deref()
+                            .map(|t| !t.trim().is_empty())
+                            .unwrap_or(false);
+                        let mi_tag = gtk::MenuItem::with_label(if has_tag {
+                            "Edit tag…"
+                        } else {
+                            "Add tag…"
+                        });
+                        let btn_dlg = btn.clone();
+                        let cur_tag_c = cur_tag.clone();
+                        let st_dlg = st_t.clone();
+                        let ubus_dlg = ubus_t.clone();
+                        let mo_dlg = modal_open_t.clone();
+                        mi_tag.connect_activate(move |_| {
+                            if let Some(parent) = btn_dlg.toplevel().and_downcast::<gtk::Window>() {
+                                open_tag_dialog(
+                                    &parent,
+                                    cur_tag_c.as_deref(),
+                                    &mo_dlg,
+                                    &st_dlg,
+                                    cid,
+                                    &ubus_dlg,
+                                );
+                            }
+                        });
+                        menu.append(&mi_tag);
+
+                        if has_tag {
+                            let mi_rm = gtk::MenuItem::with_label("Remove tag");
+                            let st_rm = st_t.clone();
+                            let ubus_rm = ubus_t.clone();
+                            mi_rm.connect_activate(move |_| {
+                                st_rm.set_tag(cid, "");
+                                ubus_rm.send(UiEvent::Refresh);
+                            });
+                            menu.append(&mi_rm);
+                        }
+
+                        let menu_open_d = menu_open_t.clone();
+                        let active_menu_d = active_menu_t.clone();
+                        menu.connect_deactivate(move |_| {
+                            let mo = menu_open_d.clone();
+                            let am = active_menu_d.clone();
+                            glib::idle_add_local(move || {
+                                mo.set(false);
+                                let _ = am.borrow_mut().take();
+                                glib::ControlFlow::Break
+                            });
+                        });
+                        menu.show_all();
+                        menu_open_t.set(true);
+                        *active_menu_t.borrow_mut() = Some(menu.clone());
+                        menu.popup_at_widget(
+                            btn,
+                            gdk::Gravity::SouthEast,
+                            gdk::Gravity::NorthEast,
+                            None,
+                        );
+                        glib::Propagation::Stop
+                    });
+                }
                 hook_action_hover(&btn_p, &btn_hov, &row_states, &listbox);
                 actions.pack_start(&btn_p, false, false, 0);
 
@@ -1550,7 +1725,17 @@ pub(crate) fn run() {
                     hbox.pack_end(&actions, false, false, 0);
                 }
 
-                if r.pinned || r.source == "phone" || hex_rgba.is_some() || r.has_rich_text() {
+                let has_tag = r
+                    .tag
+                    .as_deref()
+                    .map(|t| !t.trim().is_empty())
+                    .unwrap_or(false);
+                if r.pinned
+                    || r.source == "phone"
+                    || has_tag
+                    || hex_rgba.is_some()
+                    || r.has_rich_text()
+                {
                     let meta = gtk::Box::new(gtk::Orientation::Horizontal, 6);
                     if r.pinned {
                         let b = gtk::Label::new(Some("★ Pinned"));
@@ -1562,8 +1747,24 @@ pub(crate) fn run() {
                         b.style_context().add_class("badge-phone");
                         meta.pack_start(&b, false, false, 0);
                     }
+                    if let Some(ref tag) = r.tag {
+                        let t = tag.trim();
+                        if !t.is_empty() {
+                            let label = if t.starts_with('#') {
+                                t.to_string()
+                            } else {
+                                format!("#{t}")
+                            };
+                            let b = gtk::Label::new(Some(&label));
+                            b.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                            b.set_max_width_chars(24);
+                            b.set_tooltip_text(Some(t));
+                            b.style_context().add_class("badge-tag");
+                            meta.pack_start(&b, false, false, 0);
+                        }
+                    }
                     if r.has_rich_text() {
-                        let lbl = match (r.html_content.is_some(), r.rtf_content.is_some()) {
+                        let lbl = match (r.has_meaningful_html(), r.has_meaningful_rtf()) {
                             (true, true) => "Rich",
                             (true, false) => "HTML",
                             (false, true) => "RTF",
@@ -1855,6 +2056,28 @@ pub(crate) fn run() {
     }
 
     {
+        let search_entry = search_entry.clone();
+        let listbox = listbox.clone();
+        let stack = stack.clone();
+        btn_search.connect_toggled(move |b| {
+            if b.is_active() {
+                search_entry.set_visible(true);
+                search_entry.grab_focus();
+            } else {
+                if !search_entry.text().is_empty() {
+                    search_entry.set_text("");
+                }
+                search_entry.set_visible(false);
+                if stack.visible_child_name().as_deref() == Some("history") {
+                    if let Some(row) = listbox.selected_row() {
+                        row.grab_focus();
+                    }
+                }
+            }
+        });
+    }
+
+    {
         let refresh = refresh_ui.clone();
         let refresh_p = refresh_picker.clone();
         let stack = stack.clone();
@@ -1978,20 +2201,26 @@ pub(crate) fn run() {
             mode_syncing.set(false);
 
             if is_history {
-                search_entry.set_placeholder_text(Some("Search clips…  Enter to paste"));
+                search_entry.set_placeholder_text(Some("Search clips or tags…  Enter to paste"));
                 refresh();
                 ScrolledWindowExt::vadjustment(&scroll).set_value(0.0);
-                search_entry.grab_focus();
+                if search_entry.is_visible() {
+                    search_entry.grab_focus();
+                }
             } else if is_emoji {
                 search_entry.set_placeholder_text(Some("Search emojis…  Click to insert"));
                 refresh_p();
                 ScrolledWindowExt::vadjustment(&emoji_scroll).set_value(0.0);
-                search_entry.grab_focus();
+                if search_entry.is_visible() {
+                    search_entry.grab_focus();
+                }
             } else if is_symbols {
                 search_entry.set_placeholder_text(Some("Search symbols…  Click to insert"));
                 refresh_p();
                 ScrolledWindowExt::vadjustment(&symbol_scroll).set_value(0.0);
-                search_entry.grab_focus();
+                if search_entry.is_visible() {
+                    search_entry.grab_focus();
+                }
             } else {
                 ScrolledWindowExt::vadjustment(&settings_scroll).set_value(0.0);
             }
@@ -2391,7 +2620,9 @@ pub(crate) fn run() {
             glib::timeout_add_local(Duration::from_millis(25), move || {
                 if w_retry.is_visible() && !w_retry.is_active() {
                     w_retry.present();
-                    if stack_retry.visible_child_name().as_deref() == Some("history") {
+                    if search_retry.is_visible()
+                        && stack_retry.visible_child_name().as_deref() != Some("settings")
+                    {
                         search_retry.grab_focus();
                     }
                 }
@@ -2498,6 +2729,7 @@ pub(crate) fn run() {
         let scroll = scroll.clone();
         let stack = stack.clone();
         let search_entry = search_entry.clone();
+        let btn_search = btn_search.clone();
         let close_fn = close_or_hide.clone();
         let sw_view = switch_view.clone();
         let act = activate_row_idx.clone();
@@ -2516,6 +2748,19 @@ pub(crate) fn run() {
             let on_history = view.as_deref() == Some("history");
             let on_picker = matches!(view.as_deref(), Some("emoji") | Some("symbols"));
 
+            if (on_history || on_picker)
+                && ev.state().contains(gdk::ModifierType::CONTROL_MASK)
+                && (kv == keys::f || kv == keys::F)
+            {
+                if btn_search.is_active() {
+                    search_entry.grab_focus();
+                    search_entry.select_region(0, -1);
+                } else {
+                    btn_search.set_active(true);
+                }
+                return glib::Propagation::Stop;
+            }
+
             if kv == keys::Alt_L || kv == keys::Alt_R {
                 if on_history {
                     alt_held.set(true);
@@ -2527,7 +2772,9 @@ pub(crate) fn run() {
             }
 
             if kv == keys::Escape {
-                if !on_history {
+                if (on_history || on_picker) && btn_search.is_active() {
+                    btn_search.set_active(false);
+                } else if !on_history {
                     sw_view("history");
                 } else {
                     close_fn(w);
@@ -2637,6 +2884,7 @@ pub(crate) fn run() {
         let ui_bus_drain = ui_bus.clone();
         let win = win.clone();
         let search_entry = search_entry.clone();
+        let btn_search = btn_search.clone();
         let store = store.clone();
         let cfg = cfg.clone();
         let clipboard = clipboard.clone();
@@ -2767,6 +3015,9 @@ pub(crate) fn run() {
                                         .map(|t| t.elapsed() < Duration::from_millis(260))
                                         .unwrap_or(false);
                                     if !bounced {
+                                        if btn_search.is_active() {
+                                            btn_search.set_active(false);
+                                        }
                                         if !search_entry.text().is_empty() {
                                             search_entry.set_text("");
                                         }
@@ -2778,7 +3029,6 @@ pub(crate) fn run() {
                                         win.set_keep_above(true);
                                         win.show_all();
                                         win.present();
-                                        search_entry.grab_focus();
                                         ensure_focus_and_watch_outside(&win);
                                         if !paused.load(Ordering::Relaxed) {
                                             let clipboard_c = clipboard.clone();
@@ -2814,6 +3064,9 @@ pub(crate) fn run() {
                             }
                             UiEvent::ShowWindow => {
                                 last_focus_hide.set(None);
+                                if btn_search.is_active() {
+                                    btn_search.set_active(false);
+                                }
                                 if !search_entry.text().is_empty() {
                                     search_entry.set_text("");
                                 }
@@ -2825,7 +3078,6 @@ pub(crate) fn run() {
                                 win.set_keep_above(true);
                                 win.show_all();
                                 win.present();
-                                search_entry.grab_focus();
                                 ensure_focus_and_watch_outside(&win);
                                 if !paused.load(Ordering::Relaxed) {
                                     let clipboard_c = clipboard.clone();
@@ -2979,7 +3231,6 @@ pub(crate) fn run() {
         position_window(&win, &pos_mode);
         win.show_all();
         win.present();
-        search_entry.grab_focus();
         ensure_focus_and_watch_outside(&win);
     }
 
