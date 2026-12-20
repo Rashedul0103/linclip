@@ -143,7 +143,6 @@ fn set_item_on_clipboard(
             _ => {}
         });
         if ok {
-            clipboard.set_can_store(&targets);
             clipboard.store();
         } else {
             lock(last_digests).text = Store::text_digest(&item.content, None, None);
