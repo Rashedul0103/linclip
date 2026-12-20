@@ -429,12 +429,15 @@ pub(crate) fn run() {
     win.style_context().add_class("mintclip-popup");
     win.set_decorated(false);
     win.set_keep_above(true);
+    win.set_accept_focus(true);
+    win.set_focus_on_map(true);
     win.set_size_request(360, 400);
     win.set_default_size(410, 540);
     win.set_skip_taskbar_hint(true);
     win.add_events(
         gdk::EventMask::KEY_PRESS_MASK
             | gdk::EventMask::KEY_RELEASE_MASK
+            | gdk::EventMask::FOCUS_CHANGE_MASK
             | gdk::EventMask::BUTTON_PRESS_MASK
             | gdk::EventMask::POINTER_MOTION_MASK
             | gdk::EventMask::LEAVE_NOTIFY_MASK,
@@ -1781,35 +1784,206 @@ pub(crate) fn run() {
         });
     }
 
-    // Focus-out auto-close (only on History view, and skipped while dialogs/dropdowns are open)
-    {
+    // Focus-out auto-close (only on History view, skipped while dialogs/dropdowns are open).
+    // Uses both focus-out-event and is-active notify with a brief settle check so transient
+    // same-window focus shifts and hide() races are ignored, and falls back to an X11-only
+    // outside-click watcher if the window manager refuses to focus the popup on show.
+    let blur_check_pending = Rc::new(Cell::new(false));
+    let unfocused_watcher_active = Rc::new(Cell::new(false));
+    let is_wayland_session = env::var("XDG_SESSION_TYPE")
+        .map(|v| v.eq_ignore_ascii_case("wayland"))
+        .unwrap_or(false)
+        || env::var_os("WAYLAND_DISPLAY").is_some();
+
+    let maybe_close_on_blur = {
         let cfg = cfg.clone();
         let close_fn = close_or_hide.clone();
         let modal_open = modal_open.clone();
         let theme_choice = theme_choice.clone();
         let pos_choice = pos_choice.clone();
         let stack = stack.clone();
+        let last_focus_hide = last_focus_hide.clone();
+        let blur_check_pending = blur_check_pending.clone();
+        move |w: &gtk::Window| {
+            if !w.is_visible() || blur_check_pending.get() {
+                return;
+            }
+            let on_history = stack.visible_child_name().as_deref() == Some("history");
+            if !on_history
+                || !lock(&cfg).close_on_focus_out
+                || modal_open.get()
+                || theme_choice.is_popup_shown()
+                || pos_choice.is_popup_shown()
+            {
+                return;
+            }
+            blur_check_pending.set(true);
+            let w_c = w.clone();
+            let cfg_c = cfg.clone();
+            let close_fn_c = close_fn.clone();
+            let modal_open_c = modal_open.clone();
+            let theme_choice_c = theme_choice.clone();
+            let pos_choice_c = pos_choice.clone();
+            let stack_c = stack.clone();
+            let last_focus_hide_c = last_focus_hide.clone();
+            let pending_c = blur_check_pending.clone();
+            glib::timeout_add_local(Duration::from_millis(40), move || {
+                pending_c.set(false);
+                let still_on_history = stack_c.visible_child_name().as_deref() == Some("history");
+                if w_c.is_visible()
+                    && still_on_history
+                    && lock(&cfg_c).close_on_focus_out
+                    && !modal_open_c.get()
+                    && !theme_choice_c.is_popup_shown()
+                    && !pos_choice_c.is_popup_shown()
+                    && !w_c.is_active()
+                    && !w_c.has_toplevel_focus()
+                {
+                    last_focus_hide_c.set(Some(Instant::now()));
+                    close_fn_c(&w_c);
+                }
+                glib::ControlFlow::Break
+            });
+        }
+    };
+
+    {
+        let maybe_blur = maybe_close_on_blur.clone();
         let alt_badges = alt_badges.clone();
         let alt_held = alt_held.clone();
-        let last_focus_hide = last_focus_hide.clone();
         win.connect_focus_out_event(move |w, _| {
             alt_held.set(false);
             for b in alt_badges.borrow().iter() {
                 b.set_visible(false);
             }
-            let on_history = stack.visible_child_name().as_deref() == Some("history");
-            if on_history
-                && lock(&cfg).close_on_focus_out
-                && !modal_open.get()
-                && !theme_choice.is_popup_shown()
-                && !pos_choice.is_popup_shown()
-            {
-                last_focus_hide.set(Some(Instant::now()));
-                close_fn(w);
-            }
+            maybe_blur(w);
             glib::Propagation::Proceed
         });
     }
+    {
+        let maybe_blur = maybe_close_on_blur.clone();
+        win.connect_is_active_notify(move |w| {
+            if !w.is_active() {
+                maybe_blur(w);
+            }
+        });
+    }
+
+    let ensure_focus_and_watch_outside = {
+        let cfg = cfg.clone();
+        let close_fn = close_or_hide.clone();
+        let modal_open = modal_open.clone();
+        let theme_choice = theme_choice.clone();
+        let pos_choice = pos_choice.clone();
+        let stack = stack.clone();
+        let search_entry = search_entry.clone();
+        let last_focus_hide = last_focus_hide.clone();
+        let unfocused_watcher_active = unfocused_watcher_active.clone();
+        move |w: &gtk::Window| {
+            // Re-present after X11 maps the window so focus-stealing checks don't drop focus.
+            let w_retry = w.clone();
+            let search_retry = search_entry.clone();
+            let stack_retry = stack.clone();
+            glib::timeout_add_local(Duration::from_millis(25), move || {
+                if w_retry.is_visible() && !w_retry.is_active() {
+                    w_retry.present();
+                    if stack_retry.visible_child_name().as_deref() == Some("history") {
+                        search_retry.grab_focus();
+                    }
+                }
+                glib::ControlFlow::Break
+            });
+
+            if is_wayland_session {
+                return;
+            }
+            let w_chk = w.clone();
+            let cfg_c = cfg.clone();
+            let close_fn_c = close_fn.clone();
+            let modal_open_c = modal_open.clone();
+            let theme_choice_c = theme_choice.clone();
+            let pos_choice_c = pos_choice.clone();
+            let stack_c = stack.clone();
+            let last_focus_hide_c = last_focus_hide.clone();
+            let watcher_flag = unfocused_watcher_active.clone();
+            glib::timeout_add_local(Duration::from_millis(120), move || {
+                let on_history = stack_c.visible_child_name().as_deref() == Some("history");
+                if !w_chk.is_visible()
+                    || w_chk.is_active()
+                    || w_chk.has_toplevel_focus()
+                    || !on_history
+                    || !lock(&cfg_c).close_on_focus_out
+                    || watcher_flag.get()
+                {
+                    return glib::ControlFlow::Break;
+                }
+                watcher_flag.set(true);
+                let saw_released = Rc::new(Cell::new(false));
+                let w_p = w_chk.clone();
+                let cfg_p = cfg_c.clone();
+                let close_fn_p = close_fn_c.clone();
+                let modal_open_p = modal_open_c.clone();
+                let theme_choice_p = theme_choice_c.clone();
+                let pos_choice_p = pos_choice_c.clone();
+                let stack_p = stack_c.clone();
+                let last_focus_hide_p = last_focus_hide_c.clone();
+                let flag_p = watcher_flag.clone();
+                glib::timeout_add_local(Duration::from_millis(80), move || {
+                    let on_history_now =
+                        stack_p.visible_child_name().as_deref() == Some("history");
+                    if !w_p.is_visible()
+                        || w_p.is_active()
+                        || w_p.has_toplevel_focus()
+                        || !on_history_now
+                        || !lock(&cfg_p).close_on_focus_out
+                    {
+                        flag_p.set(false);
+                        return glib::ControlFlow::Break;
+                    }
+                    if modal_open_p.get()
+                        || theme_choice_p.is_popup_shown()
+                        || pos_choice_p.is_popup_shown()
+                    {
+                        return glib::ControlFlow::Continue;
+                    }
+                    let sample = gdk::Display::default()
+                        .and_then(|d| d.default_seat())
+                        .and_then(|s| s.pointer())
+                        .and_then(|ptr| {
+                            gdk::Screen::default()
+                                .and_then(|sc| sc.root_window())
+                                .map(|root| root.device_position(&ptr))
+                        });
+                    if let Some((_, px, py, mask)) = sample {
+                        let btn_mask = gdk::ModifierType::BUTTON1_MASK
+                            | gdk::ModifierType::BUTTON2_MASK
+                            | gdk::ModifierType::BUTTON3_MASK;
+                        let pressed = mask.intersects(btn_mask);
+                        if !pressed {
+                            saw_released.set(true);
+                        } else if saw_released.get() {
+                            let (wx, wy) = w_p.position();
+                            let (ww, wh) = w_p.size();
+                            let inside = ww > 0
+                                && wh > 0
+                                && px >= wx
+                                && px < wx + ww
+                                && py >= wy
+                                && py < wy + wh;
+                            if !inside {
+                                flag_p.set(false);
+                                last_focus_hide_p.set(Some(Instant::now()));
+                                close_fn_p(&w_p);
+                                return glib::ControlFlow::Break;
+                            }
+                        }
+                    }
+                    glib::ControlFlow::Continue
+                });
+                glib::ControlFlow::Break
+            });
+        }
+    };
 
     // Keyboard navigation, Shift+Delete, & Alt+1..9 quick paste
     {
@@ -1956,6 +2130,7 @@ pub(crate) fn run() {
         let cmd_tx = cmd_tx.clone();
         let refresh = refresh_ui.clone();
         let close_fn = close_or_hide.clone();
+        let ensure_focus_and_watch_outside = ensure_focus_and_watch_outside.clone();
         let sw_view = switch_view.clone();
         let last_focus_hide = last_focus_hide.clone();
         let row_items = row_items.clone();
@@ -2035,6 +2210,7 @@ pub(crate) fn run() {
                                         win.show_all();
                                         win.present();
                                         search_entry.grab_focus();
+                                        ensure_focus_and_watch_outside(&win);
                                         if !paused.load(Ordering::Relaxed) {
                                             let clipboard_c = clipboard.clone();
                                             let store_c = store.clone();
@@ -2081,6 +2257,7 @@ pub(crate) fn run() {
                                 win.show_all();
                                 win.present();
                                 search_entry.grab_focus();
+                                ensure_focus_and_watch_outside(&win);
                                 if !paused.load(Ordering::Relaxed) {
                                     let clipboard_c = clipboard.clone();
                                     let store_c = store.clone();
@@ -2234,6 +2411,7 @@ pub(crate) fn run() {
         win.show_all();
         win.present();
         search_entry.grab_focus();
+        ensure_focus_and_watch_outside(&win);
     }
 
     gtk::main();
