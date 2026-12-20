@@ -187,12 +187,12 @@ fn capture_current_clipboard(
     // Use a single targets round-trip instead of multiple blocking wait_is_* calls
     // so slow clipboard owners (browsers, IDEs, office apps) don't stall the UI.
     let Some(targets) = clipboard.wait_for_targets() else {
-        return (None, false);
+        return (Vec::new(), false);
     };
 
     let secret_hint = gdk::Atom::intern("x-kde-passwordManagerHint");
     if targets.contains(&secret_hint) {
-        return (None, false);
+        return (Vec::new(), false);
     }
 
     let has_text = [
