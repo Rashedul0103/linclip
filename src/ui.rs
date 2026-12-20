@@ -720,12 +720,17 @@ pub(crate) fn run() {
     let btn_search = icon_toggle_button("edit-find-symbolic", "Search (Ctrl+F)");
     top_bar.pack_start(&btn_search, false, false, 0);
 
+    let btn_pin_win = icon_toggle_button(
+        "view-pin-symbolic",
+        "Keep window open when clicking outside",
+    );
     let btn_settings = icon_button("preferences-system-symbolic", "Settings");
     let btn_pause = icon_toggle_button("media-playback-pause-symbolic", "Pause capture");
     let btn_clear = icon_button("edit-clear-symbolic", "Clear all unpinned clips");
     top_bar.pack_end(&btn_clear, false, false, 0);
     top_bar.pack_end(&btn_pause, false, false, 0);
     top_bar.pack_end(&btn_settings, false, false, 0);
+    top_bar.pack_end(&btn_pin_win, false, false, 0);
     main_header.pack_start(&top_bar, false, false, 0);
 
     let search_entry = gtk::SearchEntry::new();
@@ -2523,11 +2528,28 @@ pub(crate) fn run() {
         .unwrap_or(false)
         || env::var_os("WAYLAND_DISPLAY").is_some();
 
+    let window_pinned = Rc::new(Cell::new(false));
+    {
+        let window_pinned = window_pinned.clone();
+        btn_pin_win.connect_toggled(move |b| {
+            let pinned = b.is_active();
+            window_pinned.set(pinned);
+            if pinned {
+                b.style_context().add_class("action-pinned");
+                b.set_tooltip_text(Some("Window pinned — click outside won't close"));
+            } else {
+                b.style_context().remove_class("action-pinned");
+                b.set_tooltip_text(Some("Keep window open when clicking outside"));
+            }
+        });
+    }
+
     let maybe_close_on_blur = {
         let cfg = cfg.clone();
         let close_fn = close_or_hide.clone();
         let modal_open = modal_open.clone();
         let menu_open = menu_open.clone();
+        let window_pinned = window_pinned.clone();
         let theme_choice = theme_choice.clone();
         let pos_choice = pos_choice.clone();
         let stack = stack.clone();
@@ -2540,6 +2562,7 @@ pub(crate) fn run() {
             let on_popup_tab = stack.visible_child_name().as_deref() != Some("settings");
             if !on_popup_tab
                 || !lock(&cfg).close_on_focus_out
+                || window_pinned.get()
                 || modal_open.get()
                 || menu_open.get()
                 || theme_choice.is_popup_shown()
@@ -2553,6 +2576,7 @@ pub(crate) fn run() {
             let close_fn_c = close_fn.clone();
             let modal_open_c = modal_open.clone();
             let menu_open_c = menu_open.clone();
+            let window_pinned_c = window_pinned.clone();
             let theme_choice_c = theme_choice.clone();
             let pos_choice_c = pos_choice.clone();
             let stack_c = stack.clone();
@@ -2564,6 +2588,7 @@ pub(crate) fn run() {
                 if w_c.is_visible()
                     && still_popup_tab
                     && lock(&cfg_c).close_on_focus_out
+                    && !window_pinned_c.get()
                     && !modal_open_c.get()
                     && !menu_open_c.get()
                     && !theme_choice_c.is_popup_shown()
@@ -2606,6 +2631,7 @@ pub(crate) fn run() {
         let close_fn = close_or_hide.clone();
         let modal_open = modal_open.clone();
         let menu_open = menu_open.clone();
+        let window_pinned = window_pinned.clone();
         let theme_choice = theme_choice.clone();
         let pos_choice = pos_choice.clone();
         let stack = stack.clone();
@@ -2637,6 +2663,7 @@ pub(crate) fn run() {
             let close_fn_c = close_fn.clone();
             let modal_open_c = modal_open.clone();
             let menu_open_c = menu_open.clone();
+            let window_pinned_c = window_pinned.clone();
             let theme_choice_c = theme_choice.clone();
             let pos_choice_c = pos_choice.clone();
             let stack_c = stack.clone();
@@ -2649,6 +2676,7 @@ pub(crate) fn run() {
                     || w_chk.has_toplevel_focus()
                     || !on_popup_tab
                     || !lock(&cfg_c).close_on_focus_out
+                    || window_pinned_c.get()
                     || watcher_flag.get()
                 {
                     return glib::ControlFlow::Break;
@@ -2660,6 +2688,7 @@ pub(crate) fn run() {
                 let close_fn_p = close_fn_c.clone();
                 let modal_open_p = modal_open_c.clone();
                 let menu_open_p = menu_open_c.clone();
+                let window_pinned_p = window_pinned_c.clone();
                 let theme_choice_p = theme_choice_c.clone();
                 let pos_choice_p = pos_choice_c.clone();
                 let stack_p = stack_c.clone();
@@ -2673,6 +2702,7 @@ pub(crate) fn run() {
                         || w_p.has_toplevel_focus()
                         || !on_popup_tab_now
                         || !lock(&cfg_p).close_on_focus_out
+                        || window_pinned_p.get()
                     {
                         flag_p.set(false);
                         return glib::ControlFlow::Break;
