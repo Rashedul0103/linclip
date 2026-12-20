@@ -2460,6 +2460,48 @@ fn main() {
     config_note.style_context().add_class("setting-desc");
     settings_box.pack_start(&config_note, false, false, 0);
 
+    // Section 4: About
+    settings_box.pack_start(&make_section_label("ABOUT"), false, false, 0);
+    let about_card = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    about_card.style_context().add_class("settings-card");
+
+    let release_date = option_env!("LINCLIP_RELEASE_DATE").unwrap_or("2026-12-20");
+    let about_rows = [
+        ("App name", "Linclip"),
+        ("Version", env!("CARGO_PKG_VERSION")),
+        ("Release date", release_date),
+    ];
+    for (i, (label, value)) in about_rows.iter().enumerate() {
+        if i > 0 {
+            about_card.pack_start(
+                &gtk::Separator::new(gtk::Orientation::Horizontal),
+                false,
+                false,
+                0,
+            );
+        }
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        row.set_margin_top(10);
+        row.set_margin_bottom(10);
+        row.set_margin_start(13);
+        row.set_margin_end(13);
+
+        let lbl_key = gtk::Label::new(Some(label));
+        lbl_key.set_halign(gtk::Align::Start);
+        lbl_key.style_context().add_class("setting-title");
+
+        let lbl_val = gtk::Label::new(Some(value));
+        lbl_val.set_halign(gtk::Align::End);
+        lbl_val.set_selectable(true);
+        lbl_val.style_context().add_class("setting-desc");
+
+        row.pack_start(&lbl_key, true, true, 0);
+        row.pack_end(&lbl_val, false, false, 0);
+        about_card.pack_start(&row, false, false, 0);
+    }
+
+    settings_box.pack_start(&about_card, false, false, 0);
+
     let settings_scroll = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
     settings_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     settings_scroll.add(&settings_box);

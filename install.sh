@@ -29,6 +29,8 @@ if ! pkg-config --exists gtk+-3.0; then
   exit 1
 fi
 
+export LINCLIP_RELEASE_DATE="${LINCLIP_RELEASE_DATE:-$(date -u +%Y-%m-%d)}"
+
 if [[ -f Cargo.lock ]]; then
   cargo build --release --locked
 else
@@ -39,14 +41,14 @@ mkdir -p \
   "$PKG_DIR/DEBIAN" \
   "$PKG_DIR/usr/bin" \
   "$PKG_DIR/usr/share/applications" \
-  "$PKG_DIR/usr/share/icons/hicolor/256x256/apps" \
+  "$PKG_DIR/usr/share/icons/hicolor/128x128/apps" \
   "$PKG_DIR/usr/share/pixmaps"
 
 chmod 0755 "$PKG_DIR/DEBIAN"
 install -m 0755 "target/release/${APP_NAME}" "$PKG_DIR/usr/bin/${APP_NAME}"
 
 if [[ -f icon.png ]]; then
-  install -m 0644 icon.png "$PKG_DIR/usr/share/icons/hicolor/256x256/apps/${APP_NAME}.png"
+  install -m 0644 icon.png "$PKG_DIR/usr/share/icons/hicolor/128x128/apps/${APP_NAME}.png"
   install -m 0644 icon.png "$PKG_DIR/usr/share/pixmaps/${APP_NAME}.png"
 fi
 
