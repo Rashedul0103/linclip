@@ -76,7 +76,7 @@ Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
 Depends: libgtk-3-0 | libgtk-3-0t64
 Recommends: xdotool, wtype
-Maintainer: Linclip Maintainers <noreply@localhost>
+Maintainer: Linclip Maintainers <rashedulislam0103@gmail.com>
 Description: Local-first GTK3 clipboard manager for Linux
  Lightweight clipboard history manager with text, image, system tray,
  search, pinning, keyboard navigation, and optional Gboard Web Clipboard
