@@ -18,6 +18,8 @@ pub(crate) enum UiEvent {
     PhoneImage { mime: &'static str, bytes: Vec<u8> },
     Status(String),
     CopyClip(i64),
+    CopyPlain(i64),
+    PastePlain(i64),
     ToggleWindow,
     ShowWindow,
     ShowSettings,

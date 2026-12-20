@@ -88,14 +88,14 @@ pub(crate) fn icon_toggle_button(icon: &str, tooltip: &str) -> gtk::ToggleButton
 
 const LIGHT_CSS: &str = r#"
 window.mintclip-popup { background: #F5F6F8; color: #181A1F; border: 1px solid #D4D7DF; border-radius: 12px; }
-.mintclip-header { padding: 12px 14px 10px; background: #EFEFF2; border-bottom: 1px solid #E5E7EC; border-top-left-radius: 11px; border-top-right-radius: 11px; }
-.mintclip-settings-header { padding: 9px 14px; background: #EFEFF2; border-bottom: 1px solid #E5E7EC; border-top-left-radius: 11px; border-top-right-radius: 11px; }
+.mintclip-header { padding: 11px 13px 9px; background: #EFEFF2; border-bottom: 1px solid #E5E7EC; border-top-left-radius: 11px; border-top-right-radius: 11px; }
+.mintclip-settings-header { padding: 9px 13px; background: #EFEFF2; border-bottom: 1px solid #E5E7EC; border-top-left-radius: 11px; border-top-right-radius: 11px; }
 .mintclip-title { color: #181A1F; font-size: 16px; font-weight: 700; }
 .mintclip-subtitle { color: #646A78; font-size: 12px; }
 entry.mintclip-search { background: #FFFFFF; color: #181A1F; border: 1px solid #D4D7DF; border-radius: 9px; padding: 5px 10px; min-height: 26px; font-size: 13px; }
-entry.mintclip-search:focus { border-color: #1A73E8; }
+entry.mintclip-search:focus { border-color: {{ACCENT}}; }
 entry.mintclip-input { background: #FFFFFF; color: #181A1F; border: 1px solid #D4D7DF; border-radius: 8px; padding: 5px 10px; min-height: 24px; font-size: 12px; }
-entry.mintclip-input:focus { border-color: #1A73E8; }
+entry.mintclip-input:focus { border-color: {{ACCENT}}; }
 .filter-track { background: #E4E6EB; border-radius: 9px; padding: 3px; }
 button.filter-tab { background-image: none; background-color: transparent; border: none; border-radius: 7px; padding: 4px 6px; min-height: 20px; font-size: 12px; font-weight: 500; color: #646A78; }
 button.filter-tab:hover { background-color: rgba(0, 0, 0, 0.04); color: #181A1F; }
@@ -103,15 +103,18 @@ button.filter-tab:checked { background-color: #FFFFFF; color: #181A1F; font-weig
 .pause-banner { background: #FEF7E0; color: #9A6700; border-bottom: 1px solid #FDE293; padding: 6px 14px; font-size: 11px; font-weight: 600; }
 .pause-banner label { color: #9A6700; font-size: 11px; font-weight: 600; }
 .pause-banner button, .pause-banner button label { color: #9A6700; font-size: 11px; font-weight: 700; text-decoration: underline; }
-list.mintclip-list { background: #F5F6F8; padding: 8px 6px 10px; }
-row.mintclip-row { background: #FFFFFF; border: 1px solid #E2E4E9; border-radius: 10px; margin: 3px 0; padding: 9px 11px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
+list.mintclip-list { background: #F5F6F8; padding: 6px 6px 10px; }
+.group-header { padding: 6px 6px 3px; }
+.group-header-label { color: #646A78; font-size: 10px; font-weight: 700; letter-spacing: 0.7px; }
+row.mintclip-row { background: #FFFFFF; border: 1px solid #E2E4E9; border-radius: 9px; margin: 2px 0; padding: 7px 10px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
 row.mintclip-row:hover { background: #FAFBFD; border-color: #C8CDD6; }
-row.mintclip-row:selected { background: #EBF3FE; border-color: #8AB9F5; border-left-width: 3px; border-left-color: #1A73E8; color: #181A1F; }
-.clip-text { font-size: 13px; color: #181A1F; }
+row.mintclip-row-pinned { background: {{ACCENT_SOFT_PIN}}; border-color: {{ACCENT_BORDER}}; border-left-width: 3px; border-left-color: {{ACCENT}}; }
+row.mintclip-row:selected { background: {{ACCENT_SOFT}}; border-color: {{ACCENT_BORDER}}; border-left-width: 3px; border-left-color: {{ACCENT}}; color: #181A1F; }
+.clip-text { font-size: 12.5px; color: #181A1F; }
 .hex-code { font-family: monospace; font-size: 13px; font-weight: 600; color: #181A1F; }
 .quick-num { background: #EFEFF2; color: #181A1F; border: 1px solid #CFD4DE; border-radius: 6px; min-width: 22px; min-height: 22px; padding: 0 5px; font-size: 11px; font-weight: 700; }
-.badge-pin, .badge-phone { background: #E8F0FE; color: #1759B8; border-radius: 99px; padding: 2px 7px; font-size: 10px; font-weight: 700; }
-.badge-muted { background: #EFEFF2; color: #646A78; border-radius: 99px; padding: 2px 7px; font-size: 10px; font-weight: 700; }
+.badge-pin, .badge-phone { background: {{ACCENT_SOFT}}; color: {{ACCENT_TEXT}}; border-radius: 99px; padding: 1px 7px; font-size: 10px; font-weight: 700; }
+.badge-muted { background: #EFEFF2; color: #646A78; border-radius: 99px; padding: 1px 7px; font-size: 10px; font-weight: 700; }
 .float-actions { background: #FFFFFF; border: 1px solid #E2E4E9; border-radius: 8px; padding: 2px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12); }
 .section-label { color: #646A78; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; }
 .settings-card { background: #FFFFFF; border: 1px solid #E2E4E9; border-radius: 10px; padding: 2px 0; }
@@ -129,18 +132,18 @@ button, button label { color: #4A505C; }
 button { background-image: none; background-color: transparent; border: 1px solid transparent; border-radius: 8px; padding: 3px 5px; min-width: 24px; min-height: 24px; font-size: 12px; }
 button:hover { background-color: #E3E6EC; color: #181A1F; }
 button:hover label { color: #181A1F; }
-button:checked, button:active { background-color: #E8F0FE; color: #1759B8; }
-button:checked label, button:active label { color: #1759B8; }
-button.action-pinned, button.action-pinned image { color: #1A73E8; }
+button:checked, button:active { background-color: {{ACCENT_SOFT}}; color: {{ACCENT_TEXT}}; }
+button:checked label, button:active label { color: {{ACCENT_TEXT}}; }
+button.action-pinned, button.action-pinned image { color: {{ACCENT}}; }
 button.action-delete:hover { background-color: #FCE8E6; color: #D93025; }
 button.secondary-btn { border: 1px solid #D4D7DF; background-color: transparent; border-radius: 8px; padding: 4px 10px; min-height: 24px; color: #181A1F; }
 button.secondary-btn label { color: #181A1F; font-weight: 500; }
 button.secondary-btn:hover { background-color: #E3E6EC; }
-button.suggested-action, button.suggested-action label { background-image: none; background-color: #1A73E8; color: #FFFFFF; border-color: #1A73E8; font-weight: 600; padding: 4px 12px; }
-button.suggested-action:hover { background-color: #155EBE; }
+button.suggested-action, button.suggested-action label { background-image: none; background-color: {{ACCENT}}; color: {{ACCENT_FG}}; border-color: {{ACCENT}}; font-weight: 600; padding: 4px 12px; }
+button.suggested-action:hover { background-color: {{ACCENT_HOVER}}; }
 button.paired-btn, button.paired-btn label { background-color: #1E8E3E; border-color: #1E8E3E; color: #FFFFFF; }
 switch { background-image: none; background-color: #CBD0DA; color: transparent; font-size: 0; border-radius: 99px; min-width: 38px; min-height: 20px; border: none; }
-switch:checked { background-color: #1A73E8; }
+switch:checked { background-color: {{ACCENT}}; }
 switch slider { background-image: none; background-color: #FFFFFF; border-radius: 99px; min-width: 16px; min-height: 16px; margin: 2px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
 combobox button, combobox button label { color: #181A1F; background-image: none; background-color: #FFFFFF; border-color: #D4D7DF; border-radius: 7px; padding: 3px 8px; }
 spinbutton { background-color: #FFFFFF; color: #181A1F; border: 1px solid #D4D7DF; border-radius: 7px; }
@@ -148,21 +151,23 @@ spinbutton entry { background: transparent; color: #181A1F; border: none; min-he
 spinbutton button { border: none; border-left: 1px solid #E5E7EC; border-radius: 0; padding: 2px 6px; min-width: 20px; }
 menu { background-color: #FFFFFF; border: 1px solid #D4D7DF; }
 menuitem { color: #181A1F; padding: 6px 10px; }
-menuitem:hover { background-color: #EBF3FE; }
+menuitem:hover { background-color: {{ACCENT_SOFT}}; }
+scrollbar slider { min-width: 5px; min-height: 24px; border-radius: 99px; background-color: rgba(100, 106, 120, 0.35); }
+scrollbar slider:hover { background-color: rgba(100, 106, 120, 0.58); }
 separator { background-color: #E5E7EC; min-height: 1px; }
 scrolledwindow { border: 0; }
 "#;
 
 const DARK_CSS: &str = r#"
 window.mintclip-popup { background: #16181D; color: #F1F3F7; border: 1px solid #2E3340; border-radius: 12px; }
-.mintclip-header { padding: 12px 14px 10px; background: #1C1F26; border-bottom: 1px solid #2B303C; border-top-left-radius: 11px; border-top-right-radius: 11px; }
-.mintclip-settings-header { padding: 9px 14px; background: #1C1F26; border-bottom: 1px solid #2B303C; border-top-left-radius: 11px; border-top-right-radius: 11px; }
+.mintclip-header { padding: 11px 13px 9px; background: #1C1F26; border-bottom: 1px solid #2B303C; border-top-left-radius: 11px; border-top-right-radius: 11px; }
+.mintclip-settings-header { padding: 9px 13px; background: #1C1F26; border-bottom: 1px solid #2B303C; border-top-left-radius: 11px; border-top-right-radius: 11px; }
 .mintclip-title { color: #F1F3F7; font-size: 16px; font-weight: 700; }
 .mintclip-subtitle { color: #949BA8; font-size: 12px; }
 entry.mintclip-search { background: #16181D; color: #F1F3F7; border: 1px solid #333947; border-radius: 9px; padding: 5px 10px; min-height: 26px; font-size: 13px; }
-entry.mintclip-search:focus { border-color: #5B9DF9; }
+entry.mintclip-search:focus { border-color: {{ACCENT}}; }
 entry.mintclip-input { background: #16181D; color: #F1F3F7; border: 1px solid #333947; border-radius: 8px; padding: 5px 10px; min-height: 24px; font-size: 12px; }
-entry.mintclip-input:focus { border-color: #5B9DF9; }
+entry.mintclip-input:focus { border-color: {{ACCENT}}; }
 .filter-track { background: #14171D; border-radius: 9px; padding: 3px; }
 button.filter-tab { background-image: none; background-color: transparent; border: none; border-radius: 7px; padding: 4px 6px; min-height: 20px; font-size: 12px; font-weight: 500; color: #949BA8; }
 button.filter-tab:hover { background-color: rgba(255, 255, 255, 0.05); color: #F1F3F7; }
@@ -170,15 +175,18 @@ button.filter-tab:checked { background-color: #2B313D; color: #F1F3F7; font-weig
 .pause-banner { background: #2A2417; color: #FCD34D; border-bottom: 1px solid #4A3E20; padding: 6px 14px; font-size: 11px; font-weight: 600; }
 .pause-banner label { color: #FCD34D; font-size: 11px; font-weight: 600; }
 .pause-banner button, .pause-banner button label { color: #FCD34D; font-size: 11px; font-weight: 700; text-decoration: underline; }
-list.mintclip-list { background: #16181D; padding: 8px 6px 10px; }
-row.mintclip-row { background: #21252E; border: 1px solid #2E3340; border-radius: 10px; margin: 3px 0; padding: 9px 11px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22); }
+list.mintclip-list { background: #16181D; padding: 6px 6px 10px; }
+.group-header { padding: 6px 6px 3px; }
+.group-header-label { color: #949BA8; font-size: 10px; font-weight: 700; letter-spacing: 0.7px; }
+row.mintclip-row { background: #21252E; border: 1px solid #2E3340; border-radius: 9px; margin: 2px 0; padding: 7px 10px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22); }
 row.mintclip-row:hover { background: #272C37; border-color: #404759; }
-row.mintclip-row:selected { background: #23334B; border-color: #4E7DC2; border-left-width: 3px; border-left-color: #5B9DF9; color: #F1F3F7; }
-.clip-text { font-size: 13px; color: #F1F3F7; }
+row.mintclip-row-pinned { background: {{ACCENT_SOFT_PIN}}; border-color: {{ACCENT_BORDER}}; border-left-width: 3px; border-left-color: {{ACCENT}}; }
+row.mintclip-row:selected { background: {{ACCENT_SOFT}}; border-color: {{ACCENT_BORDER}}; border-left-width: 3px; border-left-color: {{ACCENT}}; color: #F1F3F7; }
+.clip-text { font-size: 12.5px; color: #F1F3F7; }
 .hex-code { font-family: monospace; font-size: 13px; font-weight: 600; color: #F1F3F7; }
 .quick-num { background: #2A303C; color: #F1F3F7; border: 1px solid #3E4656; border-radius: 6px; min-width: 22px; min-height: 22px; padding: 0 5px; font-size: 11px; font-weight: 700; }
-.badge-pin, .badge-phone { background: #233554; color: #93C5FD; border-radius: 99px; padding: 2px 7px; font-size: 10px; font-weight: 700; }
-.badge-muted { background: #1C1F26; color: #949BA8; border-radius: 99px; padding: 2px 7px; font-size: 10px; font-weight: 700; }
+.badge-pin, .badge-phone { background: {{ACCENT_SOFT}}; color: {{ACCENT_TEXT}}; border-radius: 99px; padding: 1px 7px; font-size: 10px; font-weight: 700; }
+.badge-muted { background: #1C1F26; color: #949BA8; border-radius: 99px; padding: 1px 7px; font-size: 10px; font-weight: 700; }
 .float-actions { background: #21252E; border: 1px solid #2E3340; border-radius: 8px; padding: 2px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); }
 .section-label { color: #949BA8; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; }
 .settings-card { background: #21252E; border: 1px solid #2E3340; border-radius: 10px; padding: 2px 0; }
@@ -196,18 +204,18 @@ button, button label { color: #949BA8; }
 button { background-image: none; background-color: transparent; border: 1px solid transparent; border-radius: 8px; padding: 3px 5px; min-width: 24px; min-height: 24px; font-size: 12px; }
 button:hover { background-color: #2C3240; color: #F1F3F7; }
 button:hover label { color: #F1F3F7; }
-button:checked, button:active { background-color: #233554; color: #93C5FD; }
-button:checked label, button:active label { color: #93C5FD; }
-button.action-pinned, button.action-pinned image { color: #5B9DF9; }
+button:checked, button:active { background-color: {{ACCENT_SOFT}}; color: {{ACCENT_TEXT}}; }
+button:checked label, button:active label { color: {{ACCENT_TEXT}}; }
+button.action-pinned, button.action-pinned image { color: {{ACCENT}}; }
 button.action-delete:hover { background-color: rgba(248, 113, 113, 0.16); color: #F87171; }
 button.secondary-btn { border: 1px solid #333947; background-color: transparent; border-radius: 8px; padding: 4px 10px; min-height: 24px; color: #F1F3F7; }
 button.secondary-btn label { color: #F1F3F7; font-weight: 500; }
 button.secondary-btn:hover { background-color: #2C3240; }
-button.suggested-action, button.suggested-action label { background-image: none; background-color: #3B82F6; color: #FFFFFF; border-color: #3B82F6; font-weight: 600; padding: 4px 12px; }
-button.suggested-action:hover { background-color: #2563EB; }
+button.suggested-action, button.suggested-action label { background-image: none; background-color: {{ACCENT}}; color: {{ACCENT_FG}}; border-color: {{ACCENT}}; font-weight: 600; padding: 4px 12px; }
+button.suggested-action:hover { background-color: {{ACCENT_HOVER}}; }
 button.paired-btn, button.paired-btn label { background-color: #16A34A; border-color: #16A34A; color: #FFFFFF; }
 switch { background-image: none; background-color: #3E4554; color: transparent; font-size: 0; border-radius: 99px; min-width: 38px; min-height: 20px; border: none; }
-switch:checked { background-color: #3B82F6; }
+switch:checked { background-color: {{ACCENT}}; }
 switch slider { background-image: none; background-color: #FFFFFF; border-radius: 99px; min-width: 16px; min-height: 16px; margin: 2px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); }
 combobox button, combobox button label { color: #F1F3F7; background-image: none; background-color: #16181D; border-color: #333947; border-radius: 7px; padding: 3px 8px; }
 spinbutton { background-color: #16181D; color: #F1F3F7; border: 1px solid #333947; border-radius: 7px; }
@@ -215,12 +223,103 @@ spinbutton entry { background: transparent; color: #F1F3F7; border: none; min-he
 spinbutton button { border: none; border-left: 1px solid #2B303C; border-radius: 0; padding: 2px 6px; min-width: 20px; color: #949BA8; }
 menu { background-color: #21252E; border: 1px solid #333947; }
 menuitem { color: #F1F3F7; padding: 6px 10px; }
-menuitem:hover { background-color: #23334B; }
+menuitem:hover { background-color: {{ACCENT_SOFT}}; }
+scrollbar slider { min-width: 5px; min-height: 24px; border-radius: 99px; background-color: rgba(148, 155, 168, 0.30); }
+scrollbar slider:hover { background-color: rgba(148, 155, 168, 0.55); }
 dialog, messagedialog { background-color: #1C1F26; color: #F1F3F7; }
 dialog label, messagedialog label { color: #F1F3F7; }
 separator { background-color: #2B303C; min-height: 1px; }
 scrolledwindow { border: 0; }
 "#;
+
+fn clamp_u8(v: f64) -> u8 {
+    v.round().clamp(0.0, 255.0) as u8
+}
+
+fn hex_rgb((r, g, b): (u8, u8, u8)) -> String {
+    format!("#{r:02X}{g:02X}{b:02X}")
+}
+
+fn mix_rgb((r1, g1, b1): (u8, u8, u8), (r2, g2, b2): (u8, u8, u8), t: f64) -> (u8, u8, u8) {
+    let inv = 1.0 - t;
+    (
+        clamp_u8(r1 as f64 * inv + r2 as f64 * t),
+        clamp_u8(g1 as f64 * inv + g2 as f64 * t),
+        clamp_u8(b1 as f64 * inv + b2 as f64 * t),
+    )
+}
+
+fn relative_luminance((r, g, b): (u8, u8, u8)) -> f64 {
+    0.2126 * (r as f64 / 255.0) + 0.7152 * (g as f64 / 255.0) + 0.0722 * (b as f64 / 255.0)
+}
+
+fn detect_system_accent() -> Option<(u8, u8, u8)> {
+    // Probe GTK's active theme colors (never overridden by our CSS) so Ubuntu/Mint/Adwaita/KDE accents apply.
+    let probe = gtk::Button::new();
+    let ctx = probe.style_context();
+    for name in ["accent_bg_color", "accent_color", "theme_selected_bg_color"] {
+        if let Some(rgba) = ctx.lookup_color(name) {
+            if rgba.alpha() < 0.5 {
+                continue;
+            }
+            let r = rgba.red();
+            let g = rgba.green();
+            let b = rgba.blue();
+            let max = r.max(g).max(b);
+            let min = r.min(g).min(b);
+            // Skip near-monochrome grays so accent elements stay crisp and distinguishable.
+            if max - min >= 0.08 {
+                return Some((clamp_u8(r * 255.0), clamp_u8(g * 255.0), clamp_u8(b * 255.0)));
+            }
+        }
+    }
+    None
+}
+
+fn render_theme_css(dark: bool) -> String {
+    let default_accent = if dark {
+        (0x3B, 0x82, 0xF6)
+    } else {
+        (0x1A, 0x73, 0xE8)
+    };
+    let accent = detect_system_accent().unwrap_or(default_accent);
+    let accent_hover = mix_rgb(accent, (0, 0, 0), 0.14);
+    let accent_fg = if relative_luminance(accent) > 0.65 {
+        "#181A1F"
+    } else {
+        "#FFFFFF"
+    };
+    let accent_text = if dark {
+        mix_rgb(accent, (255, 255, 255), 0.42)
+    } else {
+        mix_rgb(accent, (0, 0, 0), 0.22)
+    };
+    let (ar, ag, ab) = accent;
+    let accent_soft = if dark {
+        format!("rgba({ar}, {ag}, {ab}, 0.22)")
+    } else {
+        format!("rgba({ar}, {ag}, {ab}, 0.12)")
+    };
+    let accent_soft_pin = if dark {
+        format!("rgba({ar}, {ag}, {ab}, 0.09)")
+    } else {
+        format!("rgba({ar}, {ag}, {ab}, 0.05)")
+    };
+    let accent_border = if dark {
+        format!("rgba({ar}, {ag}, {ab}, 0.52)")
+    } else {
+        format!("rgba({ar}, {ag}, {ab}, 0.45)")
+    };
+    let template = if dark { DARK_CSS } else { LIGHT_CSS };
+    template
+        .replace("{{ACCENT_HOVER}}", &hex_rgb(accent_hover))
+        .replace("{{ACCENT_SOFT_PIN}}", &accent_soft_pin)
+        .replace("{{ACCENT_BORDER}}", &accent_border)
+        .replace("{{ACCENT_SOFT}}", &accent_soft)
+        .replace("{{ACCENT_TEXT}}", &hex_rgb(accent_text))
+        .replace("{{ACCENT_FG}}", accent_fg)
+        .replace("{{ACCENT}}", &hex_rgb(accent))
+}
 
 fn system_theme_is_dark() -> bool {
     gtk::Settings::default().map_or(false, |settings| {
@@ -236,7 +335,7 @@ pub(crate) fn apply_theme(provider: &gtk::CssProvider, mode: &str) {
         "dark" => true,
         _ => system_theme_is_dark(),
     };
-    let css = if dark { DARK_CSS } else { LIGHT_CSS };
+    let css = render_theme_css(dark);
     if let Err(err) = provider.load_from_data(css.as_bytes()) {
         eprintln!("Linclip could not load its selected theme: {err}");
     }

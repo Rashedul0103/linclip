@@ -40,10 +40,48 @@ fn pixbuf_png_digest(pb: &Pixbuf) -> Option<(Vec<u8>, String)> {
     Some((png, sha256_bytes(&tagged)))
 }
 
+fn decode_clipboard_text(bytes: &[u8]) -> Option<String> {
+    if bytes.is_empty() || bytes.len() > MAX_TEXT_BYTES.saturating_mul(2) {
+        return None;
+    }
+    let decoded = if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE {
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else if bytes.len() >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF {
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        let mut slice = bytes;
+        while slice.ends_with(&[0]) {
+            slice = &slice[..slice.len() - 1];
+        }
+        let s = std::str::from_utf8(slice).ok()?;
+        s.strip_prefix('\u{FEFF}').unwrap_or(s).to_string()
+    };
+    let trimmed = decoded.trim_end_matches('\0');
+    if trimmed.trim().is_empty() || trimmed.len() > MAX_TEXT_BYTES {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+fn read_clipboard_target_text(clipboard: &gtk::Clipboard, atom_name: &str) -> Option<String> {
+    let atom = gdk::Atom::intern(atom_name);
+    let sel = clipboard.wait_for_contents(&atom)?;
+    decode_clipboard_text(&sel.data())
+}
+
 fn set_item_on_clipboard(
     item: &ClipRow,
     last_digests: &Mutex<LastDigests>,
     clipboard: &gtk::Clipboard,
+    plain_only: bool,
 ) -> bool {
     let copied = if item.kind == "image" {
         if let Some(ref p) = item.image_path {
@@ -58,10 +96,60 @@ fn set_item_on_clipboard(
         } else {
             false
         }
-    } else {
-        lock(last_digests).text = item.sha256.clone();
+    } else if plain_only || !item.has_rich_text() {
+        lock(last_digests).text = Store::text_digest(&item.content, None, None);
         clipboard.set_text(&item.content);
         clipboard.store();
+        true
+    } else {
+        lock(last_digests).text = item.sha256.clone();
+        let mut targets = vec![
+            gtk::TargetEntry::new("UTF8_STRING", gtk::TargetFlags::empty(), 0),
+            gtk::TargetEntry::new("text/plain;charset=utf-8", gtk::TargetFlags::empty(), 0),
+            gtk::TargetEntry::new("text/plain", gtk::TargetFlags::empty(), 0),
+            gtk::TargetEntry::new("STRING", gtk::TargetFlags::empty(), 0),
+            gtk::TargetEntry::new("TEXT", gtk::TargetFlags::empty(), 0),
+        ];
+        if item.html_content.is_some() {
+            targets.push(gtk::TargetEntry::new("text/html", gtk::TargetFlags::empty(), 1));
+        }
+        if item.rtf_content.is_some() {
+            targets.push(gtk::TargetEntry::new("text/rtf", gtk::TargetFlags::empty(), 2));
+            targets.push(gtk::TargetEntry::new(
+                "application/rtf",
+                gtk::TargetFlags::empty(),
+                2,
+            ));
+        }
+        let plain_data = item.content.clone();
+        let html_data = item.html_content.clone();
+        let rtf_data = item.rtf_content.clone();
+        let ok = clipboard.set_with_data(&targets, move |_, sel, info| match info {
+            0 => {
+                if !sel.set_text(&plain_data) {
+                    sel.set(&sel.target(), 8, plain_data.as_bytes());
+                }
+            }
+            1 => {
+                if let Some(ref html) = html_data {
+                    sel.set(&sel.target(), 8, html.as_bytes());
+                }
+            }
+            2 => {
+                if let Some(ref rtf) = rtf_data {
+                    sel.set(&sel.target(), 8, rtf.as_bytes());
+                }
+            }
+            _ => {}
+        });
+        if ok {
+            clipboard.set_can_store(&targets);
+            clipboard.store();
+        } else {
+            lock(last_digests).text = Store::text_digest(&item.content, None, None);
+            clipboard.set_text(&item.content);
+            clipboard.store();
+        }
         true
     };
     if copied {
@@ -77,9 +165,13 @@ fn copy_item_to_clipboard(
     store: &Store,
     last_digests: &Mutex<LastDigests>,
     clipboard: &gtk::Clipboard,
+    plain_only: bool,
+    reorder: bool,
 ) -> bool {
-    if set_item_on_clipboard(item, last_digests, clipboard) {
-        store.touch(item.id);
+    if set_item_on_clipboard(item, last_digests, clipboard, plain_only) {
+        if reorder {
+            store.touch(item.id);
+        }
         true
     } else {
         false
@@ -115,6 +207,12 @@ fn capture_current_clipboard(
     .iter()
     .any(|name| targets.contains(&gdk::Atom::intern(name)));
 
+    let has_html = targets.contains(&gdk::Atom::intern("text/html"));
+    let rtf_atom_name = ["text/rtf", "application/rtf"]
+        .iter()
+        .copied()
+        .find(|name| targets.contains(&gdk::Atom::intern(name)));
+
     let has_image = cfg.capture_images
         && [
             "image/png",
@@ -135,7 +233,13 @@ fn capture_current_clipboard(
         if let Some(txt) = clipboard.wait_for_text() {
             let s = txt.to_string();
             if !s.trim().is_empty() && s.len() <= MAX_TEXT_BYTES {
-                let d = sha256_hex(&format!("text:{s}"));
+                let html = if has_html {
+                    read_clipboard_target_text(clipboard, "text/html")
+                } else {
+                    None
+                };
+                let rtf = rtf_atom_name.and_then(|name| read_clipboard_target_text(clipboard, name));
+                let d = Store::text_digest(&s, html.as_deref(), rtf.as_deref());
                 let is_diff = {
                     let mut g = lock(last_digests);
                     if g.text != d {
@@ -147,7 +251,13 @@ fn capture_current_clipboard(
                 };
                 if is_diff {
                     changed = true;
-                    let is_new = store.upsert_text(&s, "local", cfg.max_items);
+                    let is_new = store.upsert_text_rich(
+                        &s,
+                        html.as_deref(),
+                        rtf.as_deref(),
+                        "local",
+                        cfg.max_items,
+                    );
                     if is_new && cfg.auto_push && cfg.gboard_enabled {
                         pushed_text = Some(s);
                     }
@@ -388,6 +498,8 @@ pub(crate) fn run() {
     let filter_mode = Rc::new(RefCell::new(String::from("all")));
     let paused = Arc::new(AtomicBool::new(false));
     let modal_open = Rc::new(Cell::new(false));
+    let menu_open = Rc::new(Cell::new(false));
+    let active_menu: Rc<RefCell<Option<gtk::Menu>>> = Rc::new(RefCell::new(None));
     let alt_held = Rc::new(Cell::new(false));
     let last_focus_hide: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
     let copied_flash_gen: Rc<Cell<u64>> = Rc::new(Cell::new(0));
@@ -563,6 +675,8 @@ pub(crate) fn run() {
     root.pack_start(&stack, true, true, 0);
 
     let scroll = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+    scroll.set_kinetic_scrolling(true);
+    scroll.set_overlay_scrolling(true);
     let listbox = gtk::ListBox::new();
     listbox.style_context().add_class("mintclip-list");
     listbox.set_selection_mode(gtk::SelectionMode::Single);
@@ -664,8 +778,13 @@ pub(crate) fn run() {
     );
     let (row_paste, sw_autopaste) = make_setting_switch_row(
         "Auto-paste on select",
-        "Paste straight into the previous app (requires xdotool)",
+        "Paste into the previous app (xdotool on X11, wtype on wlroots)",
         lock(&cfg).auto_paste,
+    );
+    let (row_reorder, sw_reorder) = make_setting_switch_row(
+        "Move pasted item to top",
+        "Keep off to preserve clip positions (like Windows 11)",
+        lock(&cfg).reorder_on_paste,
     );
     let (row_imgs, sw_imgs) = make_setting_switch_row(
         "Capture images & screenshots",
@@ -695,6 +814,13 @@ pub(crate) fn run() {
         0,
     );
     behavior_card.pack_start(&row_paste, false, false, 0);
+    behavior_card.pack_start(
+        &gtk::Separator::new(gtk::Orientation::Horizontal),
+        false,
+        false,
+        0,
+    );
+    behavior_card.pack_start(&row_reorder, false, false, 0);
     behavior_card.pack_start(
         &gtk::Separator::new(gtk::Orientation::Horizontal),
         false,
@@ -941,9 +1067,15 @@ pub(crate) fn run() {
         let row_states = row_states.clone();
         let alt_badges = alt_badges.clone();
         let alt_held = alt_held.clone();
+        let menu_open = menu_open.clone();
+        let active_menu = active_menu.clone();
         let pending_quit_scheduled = pending_quit_scheduled.clone();
         move |w: &gtk::Window| {
             alt_held.set(false);
+            if let Some(menu) = active_menu.borrow_mut().take() {
+                menu.popdown();
+            }
+            menu_open.set(false);
             let (keep_bg, do_auto_paste) = {
                 let c = lock(&cfg);
                 (c.keep_in_background, c.auto_paste)
@@ -1008,6 +1140,8 @@ pub(crate) fn run() {
         let thumb_cache = thumb_cache.clone();
         let large_thumb_cache = large_thumb_cache.clone();
         let alt_held = alt_held.clone();
+        let menu_open = menu_open.clone();
+        let active_menu = active_menu.clone();
         let cmd_tx = cmd_tx.clone();
         let ui_bus = ui_bus.clone();
         move || {
@@ -1035,6 +1169,30 @@ pub(crate) fn run() {
                 new_items.push(r.clone());
                 let row = gtk::ListBoxRow::new();
                 row.style_context().add_class("mintclip-row");
+                if r.pinned {
+                    row.style_context().add_class("mintclip-row-pinned");
+                }
+                if idx == 0 && r.pinned && f != "pinned" {
+                    let hdr = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                    hdr.style_context().add_class("group-header");
+                    let lbl = gtk::Label::new(Some("PINNED"));
+                    lbl.set_halign(gtk::Align::Start);
+                    lbl.style_context().add_class("group-header-label");
+                    hdr.pack_start(&lbl, false, false, 0);
+                    hdr.show_all();
+                    row.set_header(Some(&hdr));
+                } else if !r.pinned && idx > 0 && rows[idx - 1].pinned {
+                    let hdr = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                    hdr.style_context().add_class("group-header");
+                    let sep = gtk::Separator::new(gtk::Orientation::Horizontal);
+                    let lbl = gtk::Label::new(Some("RECENT"));
+                    lbl.set_halign(gtk::Align::Start);
+                    lbl.style_context().add_class("group-header-label");
+                    hdr.pack_start(&sep, false, false, 0);
+                    hdr.pack_start(&lbl, false, false, 0);
+                    hdr.show_all();
+                    row.set_header(Some(&hdr));
+                }
 
                 let row_hov = Rc::new(Cell::new(false));
                 let btn_hov = Rc::new(Cell::new(false));
@@ -1082,6 +1240,53 @@ pub(crate) fn run() {
                     });
                     hook_action_hover(&send, &btn_hov, &row_states, &listbox);
                     actions.pack_start(&send, false, false, 0);
+                }
+
+                if r.kind == "text" && r.has_rich_text() {
+                    let btn_more = icon_button("view-more-symbolic", "More actions");
+                    let ubus_m = ui_bus.clone();
+                    let menu_open_m = menu_open.clone();
+                    let active_menu_m = active_menu.clone();
+                    btn_more.connect_clicked(move |btn| {
+                        if let Some(prev) = active_menu_m.borrow_mut().take() {
+                            prev.popdown();
+                        }
+                        let menu = gtk::Menu::new();
+                        let mi_paste_plain = gtk::MenuItem::with_label("Paste as plain text");
+                        let mi_copy_plain = gtk::MenuItem::with_label("Copy as plain text");
+                        let ubus_pp = ubus_m.clone();
+                        mi_paste_plain.connect_activate(move |_| {
+                            ubus_pp.send(UiEvent::PastePlain(cid));
+                        });
+                        let ubus_cp = ubus_m.clone();
+                        mi_copy_plain.connect_activate(move |_| {
+                            ubus_cp.send(UiEvent::CopyPlain(cid));
+                        });
+                        menu.append(&mi_paste_plain);
+                        menu.append(&mi_copy_plain);
+                        let menu_open_d = menu_open_m.clone();
+                        let active_menu_d = active_menu_m.clone();
+                        menu.connect_deactivate(move |_| {
+                            let mo = menu_open_d.clone();
+                            let am = active_menu_d.clone();
+                            glib::idle_add_local(move || {
+                                mo.set(false);
+                                let _ = am.borrow_mut().take();
+                                glib::ControlFlow::Break
+                            });
+                        });
+                        menu.show_all();
+                        menu_open_m.set(true);
+                        *active_menu_m.borrow_mut() = Some(menu.clone());
+                        menu.popup_at_widget(
+                            btn,
+                            gdk::Gravity::SouthEast,
+                            gdk::Gravity::NorthEast,
+                            None,
+                        );
+                    });
+                    hook_action_hover(&btn_more, &btn_hov, &row_states, &listbox);
+                    actions.pack_start(&btn_more, false, false, 0);
                 }
 
                 let delete = icon_button("user-trash-symbolic", "Delete clip");
@@ -1228,14 +1433,14 @@ pub(crate) fn run() {
                         hex_row.pack_start(&hex_lbl, false, false, 0);
                         vbox.pack_start(&hex_row, false, false, 0);
                     } else {
-                        let preview: String = r
+                        let preview_lines: Vec<String> = r
                             .content
-                            .split_whitespace()
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                            .chars()
-                            .take(220)
+                            .lines()
+                            .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+                            .filter(|line| !line.is_empty())
+                            .take(2)
                             .collect();
+                        let preview: String = preview_lines.join("\n").chars().take(180).collect();
                         let lbl = gtk::Label::new(Some(&preview));
                         lbl.set_halign(gtk::Align::Start);
                         lbl.set_xalign(0.0);
@@ -1244,7 +1449,7 @@ pub(crate) fn run() {
                         lbl.set_lines(2);
                         lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
                         lbl.style_context().add_class("clip-text");
-                        if r.content.chars().count() > 60 || r.content.contains('\n') {
+                        if r.content.chars().count() > 60 || r.content.lines().count() > 2 {
                             let tip: String = r.content.trim().chars().take(800).collect();
                             lbl.set_tooltip_text(Some(&tip));
                         }
@@ -1255,7 +1460,7 @@ pub(crate) fn run() {
                     hbox.pack_end(&actions, false, false, 0);
                 }
 
-                if r.pinned || r.source == "phone" || hex_rgba.is_some() {
+                if r.pinned || r.source == "phone" || hex_rgba.is_some() || r.has_rich_text() {
                     let meta = gtk::Box::new(gtk::Orientation::Horizontal, 6);
                     if r.pinned {
                         let b = gtk::Label::new(Some("★ Pinned"));
@@ -1265,6 +1470,17 @@ pub(crate) fn run() {
                     if r.source == "phone" {
                         let b = gtk::Label::new(Some("Phone"));
                         b.style_context().add_class("badge-phone");
+                        meta.pack_start(&b, false, false, 0);
+                    }
+                    if r.has_rich_text() {
+                        let lbl = match (r.html_content.is_some(), r.rtf_content.is_some()) {
+                            (true, true) => "Rich",
+                            (true, false) => "HTML",
+                            (false, true) => "RTF",
+                            (false, false) => "Rich",
+                        };
+                        let b = gtk::Label::new(Some(lbl));
+                        b.style_context().add_class("badge-muted");
                         meta.pack_start(&b, false, false, 0);
                     }
                     if hex_rgba.is_some() {
@@ -1333,18 +1549,23 @@ pub(crate) fn run() {
         move |w: &gtk::Window, idx: usize| {
             let item = row_items.borrow().get(idx).cloned();
             if let Some(item) = item {
-                if set_item_on_clipboard(&item, &last_digests, &clipboard) {
-                    let do_paste = lock(&cfg).auto_paste;
+                if set_item_on_clipboard(&item, &last_digests, &clipboard, false) {
+                    let (do_paste, do_reorder) = {
+                        let c = lock(&cfg);
+                        (c.auto_paste, c.reorder_on_paste)
+                    };
                     close_fn(w);
                     if do_paste {
                         trigger_auto_paste(ui_bus.clone());
                     }
-                    let store_c = store.clone();
-                    let id = item.id;
-                    glib::idle_add_local(move || {
-                        store_c.touch(id);
-                        glib::ControlFlow::Break
-                    });
+                    if do_reorder {
+                        let store_c = store.clone();
+                        let id = item.id;
+                        glib::idle_add_local(move || {
+                            store_c.touch(id);
+                            glib::ControlFlow::Break
+                        });
+                    }
                 }
             }
         }
@@ -1575,6 +1796,7 @@ pub(crate) fn run() {
         (&sw_focus, "focus"),
         (&sw_bg, "bg"),
         (&sw_autopaste, "paste"),
+        (&sw_reorder, "reorder"),
         (&sw_imgs, "imgs"),
         (&sw_pull, "pull"),
         (&sw_push, "push"),
@@ -1587,6 +1809,7 @@ pub(crate) fn run() {
                 "focus" => c.close_on_focus_out = s.is_active(),
                 "bg" => c.keep_in_background = s.is_active(),
                 "paste" => c.auto_paste = s.is_active(),
+                "reorder" => c.reorder_on_paste = s.is_active(),
                 "imgs" => c.capture_images = s.is_active(),
                 "pull" => c.auto_pull = s.is_active(),
                 "push" => c.auto_push = s.is_active(),
@@ -1651,9 +1874,7 @@ pub(crate) fn run() {
         let provider_theme = provider.clone();
         settings.connect_notify_local(Some("gtk-theme-name"), move |_, _| {
             let mode = lock(&cfg_theme).theme_mode.clone();
-            if mode == "system" {
-                apply_theme(&provider_theme, &mode);
-            }
+            apply_theme(&provider_theme, &mode);
         });
         let cfg_preference = cfg.clone();
         let provider_preference = provider.clone();
@@ -1799,6 +2020,7 @@ pub(crate) fn run() {
         let cfg = cfg.clone();
         let close_fn = close_or_hide.clone();
         let modal_open = modal_open.clone();
+        let menu_open = menu_open.clone();
         let theme_choice = theme_choice.clone();
         let pos_choice = pos_choice.clone();
         let stack = stack.clone();
@@ -1812,6 +2034,7 @@ pub(crate) fn run() {
             if !on_history
                 || !lock(&cfg).close_on_focus_out
                 || modal_open.get()
+                || menu_open.get()
                 || theme_choice.is_popup_shown()
                 || pos_choice.is_popup_shown()
             {
@@ -1822,6 +2045,7 @@ pub(crate) fn run() {
             let cfg_c = cfg.clone();
             let close_fn_c = close_fn.clone();
             let modal_open_c = modal_open.clone();
+            let menu_open_c = menu_open.clone();
             let theme_choice_c = theme_choice.clone();
             let pos_choice_c = pos_choice.clone();
             let stack_c = stack.clone();
@@ -1834,6 +2058,7 @@ pub(crate) fn run() {
                     && still_on_history
                     && lock(&cfg_c).close_on_focus_out
                     && !modal_open_c.get()
+                    && !menu_open_c.get()
                     && !theme_choice_c.is_popup_shown()
                     && !pos_choice_c.is_popup_shown()
                     && !w_c.is_active()
@@ -1873,6 +2098,7 @@ pub(crate) fn run() {
         let cfg = cfg.clone();
         let close_fn = close_or_hide.clone();
         let modal_open = modal_open.clone();
+        let menu_open = menu_open.clone();
         let theme_choice = theme_choice.clone();
         let pos_choice = pos_choice.clone();
         let stack = stack.clone();
@@ -1901,6 +2127,7 @@ pub(crate) fn run() {
             let cfg_c = cfg.clone();
             let close_fn_c = close_fn.clone();
             let modal_open_c = modal_open.clone();
+            let menu_open_c = menu_open.clone();
             let theme_choice_c = theme_choice.clone();
             let pos_choice_c = pos_choice.clone();
             let stack_c = stack.clone();
@@ -1923,6 +2150,7 @@ pub(crate) fn run() {
                 let cfg_p = cfg_c.clone();
                 let close_fn_p = close_fn_c.clone();
                 let modal_open_p = modal_open_c.clone();
+                let menu_open_p = menu_open_c.clone();
                 let theme_choice_p = theme_choice_c.clone();
                 let pos_choice_p = pos_choice_c.clone();
                 let stack_p = stack_c.clone();
@@ -1941,6 +2169,7 @@ pub(crate) fn run() {
                         return glib::ControlFlow::Break;
                     }
                     if modal_open_p.get()
+                        || menu_open_p.get()
                         || theme_choice_p.is_popup_shown()
                         || pos_choice_p.is_popup_shown()
                     {
@@ -1985,11 +2214,12 @@ pub(crate) fn run() {
         }
     };
 
-    // Keyboard navigation, Shift+Delete, & Alt+1..9 quick paste
+    // Keyboard navigation, Delete (or Shift+Delete), & Alt+1..9 quick paste
     {
         let listbox = listbox.clone();
         let scroll = scroll.clone();
         let stack = stack.clone();
+        let search_entry = search_entry.clone();
         let close_fn = close_or_hide.clone();
         let sw_view = switch_view.clone();
         let act = activate_row_idx.clone();
@@ -2024,7 +2254,10 @@ pub(crate) fn run() {
             }
 
             if on_history {
-                if ev.state().contains(gdk::ModifierType::SHIFT_MASK) && kv == keys::Delete {
+                let plain_delete = kv == keys::Delete && search_entry.text().is_empty();
+                let shift_delete =
+                    ev.state().contains(gdk::ModifierType::SHIFT_MASK) && kv == keys::Delete;
+                if plain_delete || shift_delete {
                     if let Some(row) = listbox.selected_row() {
                         let idx = row.index() as usize;
                         let item = row_items.borrow().get(idx).cloned();
@@ -2148,7 +2381,12 @@ pub(crate) fn run() {
                             UiEvent::Refresh => {
                                 needs_refresh = true;
                             }
-                            UiEvent::CopyClip(cid) => {
+                            ev @ (UiEvent::CopyClip(_) | UiEvent::CopyPlain(_)) => {
+                                let (cid, plain_only) = match ev {
+                                    UiEvent::CopyPlain(id) => (id, true),
+                                    UiEvent::CopyClip(id) => (id, false),
+                                    _ => unreachable!(),
+                                };
                                 let item = row_items
                                     .borrow()
                                     .iter()
@@ -2156,17 +2394,26 @@ pub(crate) fn run() {
                                     .cloned()
                                     .or_else(|| store.get_by_id(cid));
                                 if let Some(item) = item {
+                                    let reorder = lock(&cfg).reorder_on_paste;
                                     if copy_item_to_clipboard(
                                         &item,
                                         &store,
                                         &last_digests,
                                         &clipboard,
+                                        plain_only,
+                                        reorder,
                                     ) {
-                                        refresh();
-                                        needs_refresh = false;
+                                        if reorder {
+                                            refresh();
+                                            needs_refresh = false;
+                                        }
                                         let gen = copied_flash_gen.get().wrapping_add(1);
                                         copied_flash_gen.set(gen);
-                                        status_lbl.set_text("Copied!");
+                                        status_lbl.set_text(if plain_only {
+                                            "Copied plain text!"
+                                        } else {
+                                            "Copied!"
+                                        });
                                         let status_lbl_c = status_lbl.clone();
                                         let flash_c = copied_flash_gen.clone();
                                         let items_c = row_items.clone();
@@ -2185,6 +2432,39 @@ pub(crate) fn run() {
                                                 glib::ControlFlow::Break
                                             },
                                         );
+                                    }
+                                }
+                            }
+                            UiEvent::PastePlain(cid) => {
+                                let item = row_items
+                                    .borrow()
+                                    .iter()
+                                    .find(|r| r.id == cid)
+                                    .cloned()
+                                    .or_else(|| store.get_by_id(cid));
+                                if let Some(item) = item {
+                                    if set_item_on_clipboard(
+                                        &item,
+                                        &last_digests,
+                                        &clipboard,
+                                        true,
+                                    ) {
+                                        let (do_paste, do_reorder) = {
+                                            let c = lock(&cfg);
+                                            (c.auto_paste, c.reorder_on_paste)
+                                        };
+                                        close_fn(&win);
+                                        if do_paste {
+                                            trigger_auto_paste(ui_bus_drain.clone());
+                                        }
+                                        if do_reorder {
+                                            let store_c = store.clone();
+                                            let id = item.id;
+                                            glib::idle_add_local(move || {
+                                                store_c.touch(id);
+                                                glib::ControlFlow::Break
+                                            });
+                                        }
                                     }
                                 }
                             }

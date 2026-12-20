@@ -35,10 +35,18 @@ pub(crate) struct ClipRow {
     pub(crate) id: i64,
     pub(crate) kind: String,
     pub(crate) content: String,
+    pub(crate) html_content: Option<String>,
+    pub(crate) rtf_content: Option<String>,
     pub(crate) image_path: Option<String>,
     pub(crate) sha256: String,
     pub(crate) pinned: bool,
     pub(crate) source: String,
+}
+
+impl ClipRow {
+    pub(crate) fn has_rich_text(&self) -> bool {
+        self.html_content.is_some() || self.rtf_content.is_some()
+    }
 }
 
 pub(crate) struct Store {
@@ -60,6 +68,8 @@ impl Store {
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 kind TEXT NOT NULL DEFAULT 'text',
                 content TEXT NOT NULL,
+                html_content TEXT,
+                rtf_content TEXT,
                 image_path TEXT,
                 sha256 TEXT UNIQUE NOT NULL,
                 pinned INTEGER NOT NULL DEFAULT 0,
@@ -72,17 +82,44 @@ impl Store {
             "ALTER TABLE clips ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'",
             [],
         );
+        let _ = conn.execute("ALTER TABLE clips ADD COLUMN html_content TEXT", []);
+        let _ = conn.execute("ALTER TABLE clips ADD COLUMN rtf_content TEXT", []);
         let _ = conn.execute("ALTER TABLE clips ADD COLUMN image_path TEXT", []);
         Ok(Self {
             conn: Mutex::new(conn),
         })
     }
 
+    pub(crate) fn text_digest(text: &str, html: Option<&str>, rtf: Option<&str>) -> String {
+        if html.is_none() && rtf.is_none() {
+            sha256_hex(&format!("text:{text}"))
+        } else {
+            sha256_hex(&format!(
+                "rich:{text}\0{}\0{}",
+                html.unwrap_or(""),
+                rtf.unwrap_or("")
+            ))
+        }
+    }
+
     pub(crate) fn upsert_text(&self, text: &str, source: &str, max_items: usize) -> bool {
+        self.upsert_text_rich(text, None, None, source, max_items)
+    }
+
+    pub(crate) fn upsert_text_rich(
+        &self,
+        text: &str,
+        html: Option<&str>,
+        rtf: Option<&str>,
+        source: &str,
+        max_items: usize,
+    ) -> bool {
         if text.trim().is_empty() || text.len() > MAX_TEXT_BYTES {
             return false;
         }
-        let digest = sha256_hex(&format!("text:{text}"));
+        let html = html.filter(|s| !s.trim().is_empty() && s.len() <= MAX_TEXT_BYTES);
+        let rtf = rtf.filter(|s| !s.trim().is_empty() && s.len() <= MAX_TEXT_BYTES);
+        let digest = Self::text_digest(text, html, rtf);
         let ts = now_secs();
         let conn = lock(&self.conn);
         let updated = conn
@@ -93,8 +130,8 @@ impl Store {
             .unwrap_or(0);
         if updated == 0 {
             let _ = conn.execute(
-                "INSERT INTO clips (kind, content, image_path, sha256, pinned, source, last_used) VALUES ('text', ?1, NULL, ?2, 0, ?3, ?4)",
-                params![text, digest, source, ts],
+                "INSERT INTO clips (kind, content, html_content, rtf_content, image_path, sha256, pinned, source, last_used) VALUES ('text', ?1, ?2, ?3, NULL, ?4, 0, ?5, ?6)",
+                params![text, html, rtf, digest, source, ts],
             );
             Self::prune_locked(&conn, max_items);
             return true;
@@ -161,7 +198,7 @@ impl Store {
     pub(crate) fn list(&self, query: &str, filter: &str) -> Vec<ClipRow> {
         let conn = lock(&self.conn);
         let mut sql = String::from(
-            "SELECT id, kind, content, image_path, sha256, pinned, source FROM clips WHERE 1=1",
+            "SELECT id, kind, content, html_content, rtf_content, image_path, sha256, pinned, source FROM clips WHERE 1=1",
         );
         if filter == "pinned" {
             sql.push_str(" AND pinned = 1");
@@ -184,10 +221,12 @@ impl Store {
                 id: r.get(0)?,
                 kind: r.get(1)?,
                 content: r.get(2)?,
-                image_path: r.get(3)?,
-                sha256: r.get(4)?,
-                pinned: r.get::<_, i64>(5)? != 0,
-                source: r.get(6)?,
+                html_content: r.get(3)?,
+                rtf_content: r.get(4)?,
+                image_path: r.get(5)?,
+                sha256: r.get(6)?,
+                pinned: r.get::<_, i64>(7)? != 0,
+                source: r.get(8)?,
             })
         };
 
@@ -206,17 +245,19 @@ impl Store {
     pub(crate) fn get_by_id(&self, id: i64) -> Option<ClipRow> {
         let conn = lock(&self.conn);
         conn.query_row(
-            "SELECT id, kind, content, image_path, sha256, pinned, source FROM clips WHERE id = ?1",
+            "SELECT id, kind, content, html_content, rtf_content, image_path, sha256, pinned, source FROM clips WHERE id = ?1",
             params![id],
             |r| {
                 Ok(ClipRow {
                     id: r.get(0)?,
                     kind: r.get(1)?,
                     content: r.get(2)?,
-                    image_path: r.get(3)?,
-                    sha256: r.get(4)?,
-                    pinned: r.get::<_, i64>(5)? != 0,
-                    source: r.get(6)?,
+                    html_content: r.get(3)?,
+                    rtf_content: r.get(4)?,
+                    image_path: r.get(5)?,
+                    sha256: r.get(6)?,
+                    pinned: r.get::<_, i64>(7)? != 0,
+                    source: r.get(8)?,
                 })
             },
         )
