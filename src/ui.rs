@@ -19,12 +19,15 @@ use crate::config::{
     save_config, set_autostart_enabled, sha256_bytes, sha256_hex, sock_path, Config,
     MAX_IMAGE_BYTES, MAX_IMAGE_DIM, MAX_IMAGE_PIXELS, MAX_TEXT_BYTES,
 };
+use crate::icons::{
+    svg_icon_button, svg_icon_toggle_button, svg_icon_toggle_button_switchable, Icon,
+};
 use crate::picker::{filter_items, EMOJIS, SYMBOLS};
 use crate::store::{is_meaningful_html, is_meaningful_rtf, ClipRow, LastDigests, Store};
 use crate::sync::{probe_gboard_routes, spawn_sync_worker, SyncCmd};
 use crate::theme::{
-    apply_theme, draw_rounded_rect, icon_button, icon_toggle_button, load_app_icon_pixbuf,
-    load_tray_icon_pixmap, parse_hex_color, position_window, resize_edge_at,
+    apply_theme, draw_rounded_rect, icon_button, load_app_icon_pixbuf, load_tray_icon_pixmap,
+    parse_hex_color, position_window, resize_edge_at,
 };
 use crate::tray::{
     clear_ui_drainer, send_ipc, set_ui_drainer, start_ipc_server, LinclipTray, UiBus, UiEvent,
@@ -585,7 +588,8 @@ pub(crate) fn run() {
         }
     };
     let last_digests = Arc::new(Mutex::new(LastDigests::default()));
-    let thumb_cache: Rc<RefCell<HashMap<String, Pixbuf>>> = Rc::new(RefCell::new(HashMap::new()));
+    let thumb_cache: Rc<RefCell<HashMap<String, (i32, Pixbuf)>>> =
+        Rc::new(RefCell::new(HashMap::new()));
     let large_thumb_cache: Rc<RefCell<HashMap<String, Pixbuf>>> =
         Rc::new(RefCell::new(HashMap::new()));
     let filter_mode = Rc::new(RefCell::new(String::from("all")));
@@ -651,6 +655,7 @@ pub(crate) fn run() {
         if screen.is_composited() {
             if let Some(visual) = screen.rgba_visual() {
                 win.set_visual(Some(&visual));
+                win.set_app_paintable(true);
             }
         }
     }
@@ -700,11 +705,12 @@ pub(crate) fn run() {
     header_stack.set_homogeneous(false);
     root.pack_start(&header_stack, false, false, 0);
 
-    let main_header = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let main_header = gtk::Box::new(gtk::Orientation::Vertical, 0);
     main_header.style_context().add_class("mintclip-header");
 
-    let top_bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    let mode_track = gtk::Box::new(gtk::Orientation::Horizontal, 1);
+    let top_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    top_bar.style_context().add_class("top-bar");
+    let mode_track = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     mode_track.style_context().add_class("filter-track");
     mode_track.set_valign(gtk::Align::Center);
     let btn_mode_clips = gtk::ToggleButton::with_label("Clips");
@@ -717,25 +723,38 @@ pub(crate) fn run() {
     }
     top_bar.pack_start(&mode_track, false, false, 0);
 
-    let btn_search = icon_toggle_button("edit-find-symbolic", "Search (Ctrl+F)");
+    let btn_search = svg_icon_toggle_button(Icon::Search, 18, "Search (Ctrl+F)");
+    btn_search.style_context().add_class("header-icon-btn");
     top_bar.pack_start(&btn_search, false, false, 0);
 
-    let btn_pin_win = icon_toggle_button(
-        "view-pin-symbolic",
+    let btn_pin_win = svg_icon_toggle_button(
+        Icon::Pin,
+        18,
         "Keep window open when clicking outside",
     );
-    let btn_settings = icon_button("preferences-system-symbolic", "Settings");
-    let btn_pause = icon_toggle_button("media-playback-pause-symbolic", "Pause capture");
-    let btn_clear = icon_button("edit-clear-symbolic", "Clear all unpinned clips");
+    let (btn_pause, pause_icon_override, pause_icon_sync) =
+        svg_icon_toggle_button_switchable(Icon::Pause, 18, "Pause capture");
+    let btn_clear = svg_icon_button(Icon::Clear, 18, "Clear all unpinned clips");
+    let btn_settings = svg_icon_button(Icon::Settings, 18, "Settings");
+    for b in [&btn_pin_win, &btn_pause] {
+        b.style_context().add_class("header-icon-btn");
+    }
+    for b in [&btn_clear, &btn_settings] {
+        b.style_context().add_class("header-icon-btn");
+    }
+    // Right-to-left pack order produces visual left-to-right: pin, pause, clear, settings.
+    top_bar.pack_end(&btn_settings, false, false, 0);
     top_bar.pack_end(&btn_clear, false, false, 0);
     top_bar.pack_end(&btn_pause, false, false, 0);
-    top_bar.pack_end(&btn_settings, false, false, 0);
     top_bar.pack_end(&btn_pin_win, false, false, 0);
     main_header.pack_start(&top_bar, false, false, 0);
 
     let search_entry = gtk::SearchEntry::new();
     search_entry.set_placeholder_text(Some("Search clips or tags…  Enter to paste"));
     search_entry.style_context().add_class("mintclip-search");
+    search_entry.set_margin_start(14);
+    search_entry.set_margin_end(14);
+    search_entry.set_margin_bottom(8);
     search_entry.set_no_show_all(true);
     search_entry.set_visible(false);
     main_header.pack_start(&search_entry, false, false, 0);
@@ -1233,7 +1252,8 @@ pub(crate) fn run() {
     gboard_lbl.set_max_width_chars(24);
     gboard_lbl.set_xalign(1.0);
     gboard_lbl.set_tooltip_text(Some("Phone: Not connected"));
-    let btn_quit = icon_button("system-shutdown-symbolic", "Quit Linclip completely");
+    let btn_quit = svg_icon_button(Icon::Power, 16, "Quit Linclip completely");
+    btn_quit.style_context().add_class("footer-icon-btn");
 
     status_bar.pack_start(&status_lbl, false, false, 0);
     status_bar.pack_start(&alt_hint, false, false, 0);
@@ -1385,7 +1405,10 @@ pub(crate) fn run() {
                 let btn_hov = Rc::new(Cell::new(false));
 
                 let actions = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+                actions.style_context().add_class("float-actions");
                 actions.set_valign(gtk::Align::Start);
+                actions.set_margin_top(1);
+                actions.set_margin_end(6);
                 actions.set_opacity(0.0);
 
                 let star_tip = match (r.pinned, r.tag.is_some()) {
@@ -1394,14 +1417,16 @@ pub(crate) fn run() {
                     (false, true) => "Pin clip  ·  Right-click to edit tag",
                     (false, false) => "Pin clip  ·  Right-click to add tag",
                 };
-                let btn_p = icon_button(
+                let btn_p = svg_icon_button(
                     if r.pinned {
-                        "starred-symbolic"
+                        Icon::StarFilled
                     } else {
-                        "non-starred-symbolic"
+                        Icon::Star
                     },
+                    18,
                     star_tip,
                 );
+                btn_p.style_context().add_class("star-btn");
                 if r.pinned {
                     btn_p.style_context().add_class("action-pinned");
                 }
@@ -1493,7 +1518,7 @@ pub(crate) fn run() {
                 actions.pack_start(&btn_p, false, false, 0);
 
                 if r.kind == "text" {
-                    let send = icon_button("phone-symbolic", "Send to phone");
+                    let send = svg_icon_button(Icon::Phone, 18, "Send to phone");
                     let txt_c = r.content.clone();
                     let tx_c = cmd_tx.clone();
                     send.connect_clicked(move |_| {
@@ -1502,7 +1527,7 @@ pub(crate) fn run() {
                     hook_action_hover(&send, &btn_hov, &row_states, &listbox);
                     actions.pack_start(&send, false, false, 0);
                 } else if let Some(ref img_p) = r.image_path {
-                    let send = icon_button("phone-symbolic", "Send image to phone");
+                    let send = svg_icon_button(Icon::Phone, 18, "Send image to phone");
                     let path_c = img_p.clone();
                     let tx_c = cmd_tx.clone();
                     send.connect_clicked(move |_| {
@@ -1559,7 +1584,7 @@ pub(crate) fn run() {
                     actions.pack_start(&btn_more, false, false, 0);
                 }
 
-                let delete = icon_button("user-trash-symbolic", "Delete clip");
+                let delete = svg_icon_button(Icon::Trash, 18, "Delete clip");
                 delete.style_context().add_class("action-delete");
                 let st_d = store.clone();
                 let tc_d = thumb_cache.clone();
@@ -1594,11 +1619,10 @@ pub(crate) fn run() {
                 };
 
                 if r.kind == "image" {
-                    actions.style_context().add_class("float-actions");
                     actions.set_halign(gtk::Align::End);
                     actions.set_valign(gtk::Align::Start);
-                    actions.set_margin_top(4);
-                    actions.set_margin_end(4);
+                    actions.set_margin_top(1);
+                    actions.set_margin_end(6);
 
                     let overlay = gtk::Overlay::new();
                     overlay.add_events(gdk::EventMask::BUTTON_PRESS_MASK);
@@ -1612,21 +1636,83 @@ pub(crate) fn run() {
                     });
 
                     if let Some(ref p) = r.image_path {
-                        let cached = thumb_cache.borrow().get(p).cloned();
+                        let scale = listbox.scale_factor().max(1);
+                        let cached = thumb_cache.borrow().get(p).and_then(|(cs, pb)| {
+                            if *cs == scale {
+                                Some(pb.clone())
+                            } else {
+                                None
+                            }
+                        });
                         let pb_opt = cached.or_else(|| {
-                            Pixbuf::from_file_at_scale(p, 330, 118, true).ok().map(|pb| {
-                                let mut tc = thumb_cache.borrow_mut();
-                                if tc.len() > 200 {
-                                    tc.clear();
-                                }
-                                tc.insert(p.clone(), pb.clone());
-                                pb
-                            })
+                            Pixbuf::from_file_at_scale(p, 330 * scale, 118 * scale, true)
+                                .ok()
+                                .map(|pb| {
+                                    let mut tc = thumb_cache.borrow_mut();
+                                    if tc.len() > 200 {
+                                        tc.clear();
+                                    }
+                                    tc.insert(p.clone(), (scale, pb.clone()));
+                                    pb
+                                })
                         });
                         if let Some(pb) = pb_opt {
-                            let img = gtk::Image::from_pixbuf(Some(&pb));
-                            img.set_halign(gtk::Align::Start);
-                            overlay.add(&img);
+                            let tw = (pb.width() as f64 / scale as f64).round().max(1.0) as i32;
+                            let th = (pb.height() as f64 / scale as f64).round().max(1.0) as i32;
+                            let thumb = gtk::DrawingArea::new();
+                            thumb.set_size_request(tw, th);
+                            thumb.set_halign(gtk::Align::Start);
+                            thumb.set_valign(gtk::Align::Start);
+                            thumb.style_context().add_class("clip-thumb");
+                            let pb_draw = pb.clone();
+                            let draw_scale = scale as f64;
+                            thumb.connect_draw(move |_, cr| {
+                                let w = tw as f64;
+                                let h = th as f64;
+                                let r = 11.0_f64.min(w * 0.5).min(h * 0.5);
+                                draw_rounded_rect(cr, 0.0, 0.0, w, h, r);
+                                let _ = cr.save();
+                                cr.clip();
+                                if draw_scale > 1.0 {
+                                    let _ = cr.save();
+                                    cr.scale(1.0 / draw_scale, 1.0 / draw_scale);
+                                    gdk::prelude::GdkContextExt::set_source_pixbuf(
+                                        cr, &pb_draw, 0.0, 0.0,
+                                    );
+                                    let _ = cr.paint();
+                                    let _ = cr.restore();
+                                } else {
+                                    gdk::prelude::GdkContextExt::set_source_pixbuf(
+                                        cr, &pb_draw, 0.0, 0.0,
+                                    );
+                                    let _ = cr.paint();
+                                }
+                                let gloss = gtk::cairo::LinearGradient::new(
+                                    0.0,
+                                    0.0,
+                                    0.0,
+                                    (h * 0.28).max(1.0),
+                                );
+                                gloss.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 0.08);
+                                gloss.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.0);
+                                let _ = cr.set_source(&gloss);
+                                cr.rectangle(0.0, 0.0, w, h * 0.28);
+                                let _ = cr.fill();
+                                let _ = cr.restore();
+                                draw_rounded_rect(
+                                    cr,
+                                    0.5,
+                                    0.5,
+                                    (w - 1.0).max(1.0),
+                                    (h - 1.0).max(1.0),
+                                    (r - 0.5).max(0.0),
+                                );
+                                cr.set_source_rgba(1.0, 1.0, 1.0, 0.10);
+                                cr.set_line_width(1.0);
+                                let _ = cr.stroke();
+                                glib::Propagation::Stop
+                            });
+                            overlay.add(&thumb);
                         }
                         overlay.set_has_tooltip(true);
                         let tip_path = p.clone();
@@ -2103,18 +2189,19 @@ pub(crate) fn run() {
         let pause_banner = pause_banner.clone();
         let stack = stack.clone();
         let tray_handle = tray_handle.clone();
+        let pause_icon_override = pause_icon_override.clone();
+        let pause_icon_sync = pause_icon_sync.clone();
         btn_pause.connect_toggled(move |b| {
             let is_paused = b.is_active();
             paused.store(is_paused, Ordering::Relaxed);
-            let (icon, tooltip) = if is_paused {
-                ("media-playback-start-symbolic", "Resume capture")
+            let tooltip = if is_paused {
+                *pause_icon_override.borrow_mut() = Some("media-playback-start-symbolic");
+                "Resume capture"
             } else {
-                ("media-playback-pause-symbolic", "Pause capture")
+                *pause_icon_override.borrow_mut() = None;
+                "Pause capture"
             };
-            b.set_image(Some(&gtk::Image::from_icon_name(
-                Some(icon),
-                gtk::IconSize::Button,
-            )));
+            pause_icon_sync();
             b.set_tooltip_text(Some(tooltip));
             let on_history = stack.visible_child_name().as_deref() == Some("history");
             pause_banner.set_visible(is_paused && on_history);

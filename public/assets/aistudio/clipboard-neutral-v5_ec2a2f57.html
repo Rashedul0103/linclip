@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clipboard Manager · Refined Neutral v5</title>
+<style>
+:root{
+  --page:radial-gradient(800px 480px at 50% -10%,rgba(255,255,255,.055),transparent 60%),#0b0b0d;
+  --win:linear-gradient(180deg,#1d1e21,#151618);
+  --blur:0px;
+  --border:rgba(255,255,255,.07);
+  --border-h:rgba(255,255,255,.13);
+  --hl:rgba(255,255,255,.07);
+  --text:#ececf0;
+  --muted:#8a8c95;
+  --on-text:#ffffff;
+  --well:#121315;
+  --surface:rgba(255,255,255,.03);
+  --surface-h:rgba(255,255,255,.055);
+  --sel:linear-gradient(180deg,rgba(76,141,255,.16),rgba(76,141,255,.07));
+  --seg-on:linear-gradient(180deg,#3a3c42,#2b2d32);
+  --seg-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 4px 10px -4px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.07);
+  --accent:#4c8dff;
+  --accent-2:#8ab4ff;
+  --accent-soft:rgba(76,141,255,.14);
+  --accent-ring:rgba(76,141,255,.50);
+  --accent-glow:rgba(76,141,255,.35);
+  --pop:rgba(33,34,38,.94);
+  --foot:rgba(0,0,0,.18);
+  --ok:#34d399;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--page);color:var(--text);
+  font-family:Inter,"SF Pro Text","Segoe UI",Cantarell,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+.win{position:relative;width:min(423px,100%);height:548px;display:flex;flex-direction:column;overflow:hidden;border-radius:20px;
+  background:var(--win);backdrop-filter:blur(var(--blur));-webkit-backdrop-filter:blur(var(--blur));
+  border:1px solid var(--border);
+  box-shadow:0 0 0 .5px rgba(0,0,0,.65),0 32px 80px -10px rgba(0,0,0,.7),0 12px 30px -8px rgba(0,0,0,.5),inset 0 1px 0 var(--hl)}
+
+.top{display:flex;align-items:center;gap:8px;padding:12px 14px 10px}
+.seg{display:flex;gap:2px;padding:3px;border-radius:12px;background:var(--well);border:1px solid var(--border);box-shadow:inset 0 1px 3px rgba(0,0,0,.45)}
+.seg button{padding:7px 14px;border-radius:9px;font-size:13px;font-weight:500;color:var(--muted);transition:.18s}
+.seg button:hover{color:var(--text)}
+.seg button.on{color:var(--on-text);background:var(--seg-on);box-shadow:var(--seg-shadow)}
+.sp{flex:1}
+.ib{width:36px;height:36px;display:grid;place-items:center;border-radius:11px;color:var(--muted);transition:.18s}
+.ib:hover{background:var(--surface-h);color:var(--text)}
+.ib:active{transform:scale(.93)}
+.ib.on{color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent-ring),0 0 18px -4px var(--accent-glow)}
+
+.tabs{display:flex;padding:0 8px;border-bottom:1px solid var(--border)}
+.tabs button{position:relative;flex:1;padding:12px 0 13px;font-size:13px;font-weight:500;color:var(--muted);transition:color .2s}
+.tabs button:hover{color:var(--text)}
+.tabs button::after{content:"";position:absolute;left:32%;right:32%;bottom:-1px;height:2px;border-radius:2px;
+  background:linear-gradient(90deg,var(--accent-2),var(--accent));box-shadow:0 0 12px var(--accent-glow);
+  transform:scaleX(0);transition:transform .28s cubic-bezier(.3,.9,.3,1)}
+.tabs button.on{color:var(--text)}
+.tabs button.on::after{transform:scaleX(1)}
+
+.list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:12px;scrollbar-width:thin;scrollbar-color:var(--border-h) transparent}
+.clip{position:relative;display:flex;min-height:56px;padding:9px;border-radius:15px;cursor:pointer;background:var(--surface);border:1px solid var(--border);transition:.2s}
+.clip:hover{background:var(--surface-h);border-color:var(--border-h);transform:translateY(-1px)}
+.clip.sel{background:var(--sel);border-color:var(--accent-ring);box-shadow:0 0 0 1px var(--accent-soft),0 12px 30px -12px var(--accent-glow)}
+.clip.sel::before{content:"";position:absolute;left:-1px;top:16px;bottom:16px;width:3px;border-radius:0 3px 3px 0;
+  background:linear-gradient(var(--accent-2),var(--accent));box-shadow:0 0 10px var(--accent-glow)}
+.thumb{display:block;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.09),0 8px 16px -6px rgba(0,0,0,.65)}
+.thumb svg{display:block}
+
+.tools{position:absolute;top:50%;right:12px;display:flex;gap:2px;padding:3px;border-radius:12px;
+  background:var(--pop);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--border-h);
+  box-shadow:0 12px 26px -8px rgba(0,0,0,.65),inset 0 1px 0 var(--hl);
+  opacity:0;transform:translate(6px,-50%) scale(.97);pointer-events:none;transition:.18s}
+.clip:hover .tools,.clip.sel .tools{opacity:1;transform:translate(0,-50%);pointer-events:auto}
+.tools button{width:32px;height:32px;display:grid;place-items:center;border-radius:9px;color:var(--muted);transition:.15s}
+.tools button:hover{background:var(--surface-h);color:var(--text)}
+.tools .star.on{color:#f5c451}
+.tools .star.on svg{fill:#f5c451}
+.tools .del:hover{background:rgba(255,92,92,.15);color:#ff7070}
+
+.foot{display:flex;align-items:center;gap:8px;height:48px;padding:0 10px 0 16px;font-size:12px;color:var(--muted);
+  border-top:1px solid var(--border);background:var(--foot)}
+.foot b{font-weight:500;color:var(--text)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(52,211,153,.16),0 0 10px var(--ok);animation:pulse 2.6s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 5px rgba(52,211,153,.05),0 0 14px var(--ok)}}
+.foot .ib{width:32px;height:32px}
+.foot .ib svg{width:16px;height:16px}
+
+/* ---- v4 refinements: depth, typography, motion ---- */
+:root{--ease:cubic-bezier(.22,.8,.24,1)}
+body{-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;font-feature-settings:"cv11","ss03"}
+svg.i{stroke-width:1.6}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.win{
+  background:var(--win) padding-box,linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,.05) 32%,rgba(255,255,255,.035) 70%,rgba(255,255,255,.09)) border-box;
+  border:1px solid transparent;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.7),0 44px 90px -24px rgba(0,0,0,.8),0 20px 40px -14px rgba(0,0,0,.55),0 2px 6px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.05);
+  animation:rise .55s var(--ease) backwards}
+.win>*{position:relative;z-index:1}
+.win::before{content:"";position:absolute;inset:0 0 auto 0;height:150px;pointer-events:none;
+  background:radial-gradient(110% 100% at 50% -25%,rgba(255,255,255,.075),transparent 66%)}
+.win::after{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;opacity:.6;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+
+.seg{background:linear-gradient(180deg,#0f1012,#141517);box-shadow:inset 0 1px 2px rgba(0,0,0,.6),0 1px 0 rgba(255,255,255,.03)}
+.seg button{letter-spacing:.005em;transition:color .2s var(--ease),background .25s var(--ease),box-shadow .25s var(--ease)}
+.seg button.on{background:linear-gradient(180deg,#3d3f45,#2c2e33);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 6px 12px -6px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.06)}
+
+.ib{border-radius:10px;transition:background .2s var(--ease),color .2s var(--ease),transform .15s var(--ease),box-shadow .25s var(--ease)}
+.ib:hover{background:rgba(255,255,255,.06)}
+.ib:active{transform:scale(.92)}
+.ib.on{background:linear-gradient(180deg,rgba(76,141,255,.20),rgba(76,141,255,.09));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px rgba(76,141,255,.38),0 6px 16px -6px rgba(76,141,255,.55)}
+
+.tabs{border-bottom-color:rgba(255,255,255,.06)}
+.tabs button{letter-spacing:.01em;transition:color .25s var(--ease)}
+.tabs button::after{left:26%;right:26%;height:2px;
+  background:linear-gradient(90deg,transparent,var(--accent) 28%,var(--accent-2) 50%,var(--accent) 72%,transparent);
+  box-shadow:0 0 10px rgba(76,141,255,.5);transition:transform .35s var(--ease)}
+
+.clip{background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.02));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 1px 2px rgba(0,0,0,.25);
+  transition:background .25s var(--ease),border-color .25s var(--ease),box-shadow .3s var(--ease),transform .3s var(--ease);
+  animation:in .5s var(--ease) backwards}
+.clip:nth-child(2){animation-delay:.07s}
+.clip:nth-child(3){animation-delay:.14s}
+.clip:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 12px 24px -14px rgba(0,0,0,.75)}
+.clip.sel{box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px rgba(76,141,255,.14),0 18px 36px -18px rgba(76,141,255,.55)}
+.thumb{position:relative;border-radius:11px}
+.thumb::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(180deg,rgba(255,255,255,.08),transparent 28%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.10)}
+
+.tools{background:linear-gradient(180deg,rgba(42,43,48,.96),rgba(30,31,35,.96));
+  box-shadow:0 14px 28px -10px rgba(0,0,0,.8),0 0 0 .5px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.08);
+  transition:opacity .22s var(--ease),transform .3s var(--ease)}
+.tools button{border-radius:8px;transition:background .15s,color .15s,transform .12s var(--ease)}
+.tools button:active{transform:scale(.9)}
+
+.foot{font-size:11.5px;letter-spacing:.01em;font-feature-settings:"tnum","cv11";
+  background:linear-gradient(180deg,rgba(255,255,255,.015),rgba(0,0,0,.22));border-top-color:rgba(255,255,255,.06)}
+
+@keyframes rise{from{opacity:0;transform:translateY(10px) scale(.985)}}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---- v5: hover toolbar back in the original spot (top-right of card, original size) ---- */
+.tools{top:10px;right:15px;padding:4px;border-radius:13px;transform:translateY(-4px) scale(.97)}
+.tools button{width:34px;height:34px}
+.clip:hover .tools,.clip.sel .tools{opacity:1;transform:none;pointer-events:auto}
+</style>
+</head>
+<body>
+<div class="win">
+
+  <div class="top">
+    <div class="seg" data-group>
+      <button class="on">Clips</button>
+      <button>Emoji</button>
+      <button>Symbols</button>
+    </div>
+    <button class="ib" title="Search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+    <span class="sp"></span>
+    <button class="ib on" id="pin" title="Pin"><svg class="i" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></button>
+    <button class="ib" id="pause" title="Pause"><svg class="i" viewBox="0 0 24 24"><rect x="6.5" y="4.5" width="3.5" height="15" rx="1"/><rect x="14" y="4.5" width="3.5" height="15" rx="1"/></svg></button>
+    <button class="ib" title="Clear"><svg class="i" viewBox="0 0 24 24"><path d="M20 5H9l-7 7 7 7h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Z"/><path d="m18 9-6 6"/><path d="m12 9 6 6"/></svg></button>
+    <button class="ib" title="Settings"><svg class="i" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+  </div>
+
+  <div class="tabs" data-group>
+    <button class="on">All</button>
+    <button>Pinned</button>
+    <button>Phone</button>
+    <button>Images</button>
+  </div>
+
+  <div class="list">
+    <div class="clip sel">
+      <span class="thumb">
+        <svg width="210" height="118" viewBox="0 0 210 118">
+          <defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b2f35"/><stop offset="1" stop-color="#0b0c0f"/></linearGradient></defs>
+          <rect width="210" height="118" fill="url(#a)"/>
+          <path d="M0 30 210 96M0 54 210 118M30 0 210 80M80 0 210 62M120 0 210 40" stroke="rgba(255,255,255,.06)" fill="none"/>
+          <g fill="#6ea8d8"><rect x="7" y="8" width="8" height="6" rx="1"/><rect x="7" y="24" width="8" height="6" rx="1"/><rect x="7" y="40" width="8" height="6" rx="1"/></g>
+          <g fill="#dfe4ea"><rect x="8" y="56" width="6" height="8" rx="1"/><rect x="8" y="72" width="6" height="8" rx="1"/></g>
+          <circle cx="50" cy="66" r="14" fill="none" stroke="#e9f6ee" stroke-width="5"/>
+          <path d="M44 66l5 5 8-9" stroke="#e9f6ee" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+          <text x="112" y="22" font-size="11" fill="#fff" font-family="sans-serif">11:22:57</text>
+          <text x="118" y="32" font-size="5" fill="#aab" font-family="sans-serif" letter-spacing="1">SUNDAY</text>
+          <g fill="rgba(255,255,255,.14)"><rect x="106" y="54" width="22" height="28" rx="3"/><rect x="131" y="54" width="22" height="28" rx="3"/><rect x="156" y="54" width="22" height="28" rx="3"/><rect x="181" y="54" width="22" height="28" rx="3"/></g>
+          <rect y="104" width="210" height="14" fill="#13151a"/>
+          <g fill="#8a93a0"><rect x="6" y="108" width="6" height="6" rx="3"/><rect x="88" y="108" width="6" height="6" rx="1"/><rect x="98" y="108" width="6" height="6" rx="1" fill="#e05a5a"/><rect x="108" y="108" width="6" height="6" rx="1" fill="#e0a65a"/></g>
+        </svg>
+      </span>
+      <div class="tools">
+        <button class="star" title="Favorite"><svg class="i" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>
+        <button title="Send to phone"><svg class="i" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></svg></button>
+        <button class="del" title="Delete"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></button>
+      </div>
+    </div>
+
+    <div class="clip">
+      <span class="thumb">
+        <svg width="54" height="118" viewBox="0 0 54 118">
+          <defs><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b3f47"/><stop offset="1" stop-color="#0d0e11"/></linearGradient></defs>
+          <rect width="54" height="118" fill="url(#b)"/>
+          <rect x="6" y="22" width="30" height="60" rx="3" fill="#1d2a3c"/>
+          <rect x="9" y="28" width="24" height="8" rx="1.5" fill="#3d6fb0"/><rect x="9" y="40" width="24" height="8" rx="1.5" fill="#2e4f7e"/>
+          <rect x="9" y="52" width="24" height="8" rx="1.5" fill="#3d6fb0"/><rect x="9" y="64" width="24" height="8" rx="1.5" fill="#2e4f7e"/>
+          <ellipse cx="38" cy="58" rx="9" ry="30" fill="none" stroke="#e5383b" stroke-width="1.6" transform="rotate(8 38 58)"/>
+        </svg>
+      </span>
+      <div class="tools">
+        <button class="star" title="Favorite"><svg class="i" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>
+        <button title="Send to phone"><svg class="i" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></svg></button>
+        <button class="del" title="Delete"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span><b>2 clips</b> · Alt+1–9</span><span class="dot"></span>
+    <span class="sp"></span>
+    <span>Phone: <b>Paired</b></span>
+    <button class="ib" title="Power"><svg class="i" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg></button>
+  </div>
+</div>
+
+<script>
+document.querySelectorAll('[data-group]').forEach(g=>{
+  g.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
+    g.querySelectorAll('button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+  }));
+});
+document.querySelectorAll('.clip').forEach(c=>c.addEventListener('click',()=>{
+  document.querySelectorAll('.clip').forEach(x=>x.classList.remove('sel'));c.classList.add('sel');
+}));
+document.querySelectorAll('.tools .star').forEach(s=>s.addEventListener('click',e=>{e.stopPropagation();s.classList.toggle('on')}));
+['pin','pause'].forEach(id=>document.getElementById(id).addEventListener('click',e=>e.currentTarget.classList.toggle('on')));
+</script>
+</body>
+</html>

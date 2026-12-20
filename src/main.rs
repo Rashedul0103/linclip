@@ -1,4 +1,5 @@
 mod config;
+mod icons;
 mod picker;
 mod store;
 mod sync;
