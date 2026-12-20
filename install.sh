@@ -3,6 +3,11 @@ set -euo pipefail
 
 APP_NAME="linclip"
 APP_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+if [[ -z "$APP_VER" ]]; then
+  echo "Could not read version from Cargo.toml." >&2
+  exit 1
+fi
+
 ARCH="$(dpkg --print-architecture)"
 PKG_DIR="$(mktemp -d "/tmp/${APP_NAME}.XXXXXX")"
 DEB_FILE="./${APP_NAME}_${APP_VER}_${ARCH}.deb"
@@ -24,30 +29,59 @@ if ! pkg-config --exists gtk+-3.0; then
   exit 1
 fi
 
-cargo build --release --locked
-mkdir -p "$PKG_DIR/DEBIAN" "$PKG_DIR/usr/bin" "$PKG_DIR/usr/share/applications"
-install -m 0755 target/release/linclip "$PKG_DIR/usr/bin/linclip"
-cat > "$PKG_DIR/usr/share/applications/linclip.desktop" <<'DESKTOP'
+if [[ -f Cargo.lock ]]; then
+  cargo build --release --locked
+else
+  cargo build --release
+fi
+
+mkdir -p \
+  "$PKG_DIR/DEBIAN" \
+  "$PKG_DIR/usr/bin" \
+  "$PKG_DIR/usr/share/applications" \
+  "$PKG_DIR/usr/share/icons/hicolor/256x256/apps" \
+  "$PKG_DIR/usr/share/pixmaps"
+
+chmod 0755 "$PKG_DIR/DEBIAN"
+install -m 0755 "target/release/${APP_NAME}" "$PKG_DIR/usr/bin/${APP_NAME}"
+
+if [[ -f icon.png ]]; then
+  install -m 0644 icon.png "$PKG_DIR/usr/share/icons/hicolor/256x256/apps/${APP_NAME}.png"
+  install -m 0644 icon.png "$PKG_DIR/usr/share/pixmaps/${APP_NAME}.png"
+fi
+
+cat > "$PKG_DIR/usr/share/applications/${APP_NAME}.desktop" <<DESKTOP
 [Desktop Entry]
 Name=Linclip
-Comment=Local clipboard history
-Exec=linclip
-Icon=edit-paste
+Comment=Local-first GTK3 clipboard history manager
+Exec=${APP_NAME}
+Icon=${APP_NAME}
 Terminal=false
 Type=Application
 Categories=Utility;
+StartupNotify=false
 DESKTOP
+chmod 0644 "$PKG_DIR/usr/share/applications/${APP_NAME}.desktop"
+
+INSTALLED_SIZE="$(du -sk "$PKG_DIR/usr" | awk '{print $1}')"
+
 cat > "$PKG_DIR/DEBIAN/control" <<CONTROL
 Package: ${APP_NAME}
 Version: ${APP_VER}
 Section: utils
 Priority: optional
 Architecture: ${ARCH}
+Installed-Size: ${INSTALLED_SIZE}
 Depends: libgtk-3-0 | libgtk-3-0t64
-Maintainer: Linclip Local Build <noreply@localhost>
-Description: Lightweight GTK clipboard history manager
+Recommends: xdotool, wtype
+Maintainer: Linclip Maintainers <noreply@localhost>
+Description: Local-first GTK3 clipboard manager for Linux
+ Lightweight clipboard history manager with text, image, system tray,
+ search, pinning, keyboard navigation, and optional Gboard Web Clipboard
+ bridge support.
 CONTROL
+chmod 0644 "$PKG_DIR/DEBIAN/control"
 
-dpkg-deb --build "$PKG_DIR" "$DEB_FILE"
+dpkg-deb --root-owner-group --build "$PKG_DIR" "$DEB_FILE"
 echo "Built $DEB_FILE"
 echo "Install with: sudo apt install ./$(basename "$DEB_FILE")"
