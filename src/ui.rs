@@ -433,7 +433,7 @@ type RowStateList = Rc<RefCell<Vec<(gtk::Box, Rc<Cell<bool>>, Rc<Cell<bool>>)>>>
 fn update_row_actions(states: &[(gtk::Box, Rc<Cell<bool>>, Rc<Cell<bool>>)], selected: Option<i32>) {
     for (idx, (act_box, row_hov, btn_hov)) in states.iter().enumerate() {
         let show = row_hov.get() || btn_hov.get() || selected == Some(idx as i32);
-        act_box.set_opacity(if show { 1.0 } else { 0.0 });
+        act_box.set_visible(show);
     }
 }
 
@@ -596,7 +596,11 @@ pub(crate) fn run() {
     let paused = Arc::new(AtomicBool::new(false));
     let modal_open = Rc::new(Cell::new(false));
     let menu_open = Rc::new(Cell::new(false));
+    let menu_gen = Rc::new(Cell::new(0u64));
     let active_menu: Rc<RefCell<Option<gtk::Menu>>> = Rc::new(RefCell::new(None));
+    let phone_paired = Rc::new(Cell::new(false));
+    let phone_status_gen = Rc::new(Cell::new(0u64));
+    let last_picker_status: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
     let alt_held = Rc::new(Cell::new(false));
     let last_focus_hide: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
     let copied_flash_gen: Rc<Cell<u64>> = Rc::new(Cell::new(0));
@@ -688,7 +692,7 @@ pub(crate) fn run() {
                 w.begin_resize_drag(edge, 1, rx as i32, ry as i32, ev.time());
                 return glib::Propagation::Stop;
             }
-            if y <= 40.0 {
+            if y <= 58.0 {
                 w.begin_move_drag(1, rx as i32, ry as i32, ev.time());
                 return glib::Propagation::Stop;
             }
@@ -778,6 +782,7 @@ pub(crate) fn run() {
         .style_context()
         .add_class("mintclip-settings-header");
     let btn_back = svg_icon_button(Icon::ArrowLeft, 18, "Back to Clipboard");
+    btn_back.style_context().add_class("header-icon-btn");
     let settings_title = gtk::Label::new(Some("Settings"));
     settings_title.set_halign(gtk::Align::Start);
     settings_title.set_valign(gtk::Align::Center);
@@ -1273,10 +1278,12 @@ pub(crate) fn run() {
         let alt_badges = alt_badges.clone();
         let alt_held = alt_held.clone();
         let menu_open = menu_open.clone();
+        let menu_gen = menu_gen.clone();
         let active_menu = active_menu.clone();
         let pending_quit_scheduled = pending_quit_scheduled.clone();
         move |w: &gtk::Window| {
             alt_held.set(false);
+            menu_gen.set(menu_gen.get().wrapping_add(1));
             if let Some(menu) = active_menu.borrow_mut().take() {
                 menu.popdown();
             }
@@ -1347,6 +1354,7 @@ pub(crate) fn run() {
         let alt_held = alt_held.clone();
         let modal_open = modal_open.clone();
         let menu_open = menu_open.clone();
+        let menu_gen = menu_gen.clone();
         let active_menu = active_menu.clone();
         let cmd_tx = cmd_tx.clone();
         let ui_bus = ui_bus.clone();
@@ -1405,10 +1413,12 @@ pub(crate) fn run() {
 
                 let actions = gtk::Box::new(gtk::Orientation::Horizontal, 2);
                 actions.style_context().add_class("float-actions");
+                actions.set_halign(gtk::Align::End);
                 actions.set_valign(gtk::Align::Start);
                 actions.set_margin_top(1);
                 actions.set_margin_end(6);
-                actions.set_opacity(0.0);
+                actions.set_no_show_all(true);
+                actions.set_visible(false);
 
                 let star_tip = match (r.pinned, r.tag.is_some()) {
                     (true, true) => "Unpin clip  ·  Right-click to edit tag",
@@ -1442,11 +1452,14 @@ pub(crate) fn run() {
                     let ubus_t = ui_bus.clone();
                     let modal_open_t = modal_open.clone();
                     let menu_open_t = menu_open.clone();
+                    let menu_gen_t = menu_gen.clone();
                     let active_menu_t = active_menu.clone();
                     btn_p.connect_button_press_event(move |btn, ev| {
                         if ev.button() != 3 {
                             return glib::Propagation::Proceed;
                         }
+                        let my_gen = menu_gen_t.get().wrapping_add(1);
+                        menu_gen_t.set(my_gen);
                         if let Some(prev) = active_menu_t.borrow_mut().take() {
                             prev.popdown();
                         }
@@ -1491,13 +1504,17 @@ pub(crate) fn run() {
                         }
 
                         let menu_open_d = menu_open_t.clone();
+                        let menu_gen_d = menu_gen_t.clone();
                         let active_menu_d = active_menu_t.clone();
                         menu.connect_deactivate(move |_| {
                             let mo = menu_open_d.clone();
+                            let mg = menu_gen_d.clone();
                             let am = active_menu_d.clone();
                             glib::idle_add_local(move || {
-                                mo.set(false);
-                                let _ = am.borrow_mut().take();
+                                if mg.get() == my_gen {
+                                    mo.set(false);
+                                    let _ = am.borrow_mut().take();
+                                }
                                 glib::ControlFlow::Break
                             });
                         });
@@ -1540,8 +1557,11 @@ pub(crate) fn run() {
                     let btn_more = svg_icon_button(Icon::Ellipsis, 18, "More actions");
                     let ubus_m = ui_bus.clone();
                     let menu_open_m = menu_open.clone();
+                    let menu_gen_m = menu_gen.clone();
                     let active_menu_m = active_menu.clone();
                     btn_more.connect_clicked(move |btn| {
+                        let my_gen = menu_gen_m.get().wrapping_add(1);
+                        menu_gen_m.set(my_gen);
                         if let Some(prev) = active_menu_m.borrow_mut().take() {
                             prev.popdown();
                         }
@@ -1559,13 +1579,17 @@ pub(crate) fn run() {
                         menu.append(&mi_paste_plain);
                         menu.append(&mi_copy_plain);
                         let menu_open_d = menu_open_m.clone();
+                        let menu_gen_d = menu_gen_m.clone();
                         let active_menu_d = active_menu_m.clone();
                         menu.connect_deactivate(move |_| {
                             let mo = menu_open_d.clone();
+                            let mg = menu_gen_d.clone();
                             let am = active_menu_d.clone();
                             glib::idle_add_local(move || {
-                                mo.set(false);
-                                let _ = am.borrow_mut().take();
+                                if mg.get() == my_gen {
+                                    mo.set(false);
+                                    let _ = am.borrow_mut().take();
+                                }
                                 glib::ControlFlow::Break
                             });
                         });
@@ -1598,6 +1622,9 @@ pub(crate) fn run() {
                 });
                 hook_action_hover(&delete, &btn_hov, &row_states, &listbox);
                 actions.pack_start(&delete, false, false, 0);
+                // Because `actions` has no_show_all(true), reveal its child buttons now so toggling
+                // `actions.set_visible(true)` shows the full toolbar immediately.
+                actions.foreach(|w| w.show_all());
 
                 let hbox = gtk::Box::new(gtk::Orientation::Horizontal, 10);
                 if idx < 9 {
@@ -1812,7 +1839,6 @@ pub(crate) fn run() {
                     }
 
                     hbox.pack_start(&vbox, true, true, 0);
-                    hbox.pack_end(&actions, false, false, 0);
                 }
 
                 let has_tag = r
@@ -1872,7 +1898,23 @@ pub(crate) fn run() {
                     vbox.pack_start(&meta, false, false, 0);
                 }
 
-                row.add(&hbox);
+                if r.kind == "image" {
+                    row.add(&hbox);
+                } else {
+                    let text_overlay = gtk::Overlay::new();
+                    text_overlay.add_events(gdk::EventMask::BUTTON_PRESS_MASK);
+                    let ubus_rc = ui_bus.clone();
+                    text_overlay.connect_button_press_event(move |_, ev| {
+                        if ev.button() == 3 {
+                            ubus_rc.send(UiEvent::CopyClip(cid));
+                            return glib::Propagation::Stop;
+                        }
+                        glib::Propagation::Proceed
+                    });
+                    text_overlay.add(&hbox);
+                    text_overlay.add_overlay(&actions);
+                    row.add(&text_overlay);
+                }
                 new_states.push((actions.clone(), row_hov.clone(), btn_hov));
 
                 {
@@ -2037,6 +2079,7 @@ pub(crate) fn run() {
         let close_fn = close_or_hide.clone();
         let status_lbl = status_lbl.clone();
         let copied_flash_gen = copied_flash_gen.clone();
+        let last_picker_status = last_picker_status.clone();
         let win = win.clone();
         move |glyph: &'static str, close_and_paste: bool| {
             lock(&last_digests).text = Store::text_digest(glyph, None, None);
@@ -2054,13 +2097,16 @@ pub(crate) fn run() {
             } else {
                 let gen = copied_flash_gen.get().wrapping_add(1);
                 copied_flash_gen.set(gen);
-                let prev = status_lbl.text().to_string();
                 status_lbl.set_text(&format!("Copied {glyph}"));
                 let sl = status_lbl.clone();
                 let fg = copied_flash_gen.clone();
+                let lps = last_picker_status.clone();
                 glib::timeout_add_local(Duration::from_millis(1200), move || {
                     if fg.get() == gen {
-                        sl.set_text(&prev);
+                        let restore = lps.borrow().clone();
+                        if !restore.is_empty() {
+                            sl.set_text(&restore);
+                        }
                     }
                     glib::ControlFlow::Break
                 });
@@ -2074,6 +2120,7 @@ pub(crate) fn run() {
         let emoji_flow = emoji_flow.clone();
         let symbol_flow = symbol_flow.clone();
         let status_lbl = status_lbl.clone();
+        let last_picker_status = last_picker_status.clone();
         let first_picker_glyph = first_picker_glyph.clone();
         let insert_glyph = insert_glyph.clone();
         move || {
@@ -2116,6 +2163,7 @@ pub(crate) fn run() {
             } else {
                 format!("{n} {noun}s")
             };
+            *last_picker_status.borrow_mut() = lbl.clone();
             status_lbl.set_text(&lbl);
         }
     };
@@ -2421,7 +2469,7 @@ pub(crate) fn run() {
         let cfg = cfg.clone();
         spin_max_items.connect_value_changed(move |s| {
             let mut c = lock(&cfg);
-            c.max_items = (s.value().round() as usize).clamp(1, 5_000);
+            c.max_items = (s.value().round() as usize).clamp(10, 5_000);
             save_config(&c);
         });
     }
@@ -2541,6 +2589,8 @@ pub(crate) fn run() {
             let btn_disc_self = btn_disconnect.clone();
             let gboard_lbl_d = gboard_lbl.clone();
             let status_dot_d = status_dot.clone();
+            let phone_paired_d = phone_paired.clone();
+            let phone_status_gen_d = phone_status_gen.clone();
             btn_disconnect.connect_clicked(move |_| {
                 {
                     let mut c = lock(&cfg_d);
@@ -2548,6 +2598,8 @@ pub(crate) fn run() {
                     c.pairing_code.clear();
                     save_config(&c);
                 }
+                phone_paired_d.set(false);
+                phone_status_gen_d.set(phone_status_gen_d.get().wrapping_add(1));
                 code_entry_d.set_text("");
                 err_lbl_d.set_visible(false);
                 btn_pair_d.style_context().remove_class("paired-btn");
@@ -2567,6 +2619,8 @@ pub(crate) fn run() {
         let status_dot = status_dot.clone();
         let btn_pair_click = btn_pair.clone();
         let btn_disc_pair = btn_disconnect.clone();
+        let phone_paired_p = phone_paired.clone();
+        let phone_status_gen_p = phone_status_gen.clone();
         btn_pair.connect_clicked(move |_| {
             let raw_url = url_entry.text().to_string();
             if raw_url.trim().is_empty() || raw_url.trim().contains(char::is_whitespace) {
@@ -2589,6 +2643,8 @@ pub(crate) fn run() {
                     c.pairing_code = code.clone();
                     save_config(&c);
                 }
+                phone_paired_p.set(false);
+                phone_status_gen_p.set(phone_status_gen_p.get().wrapping_add(1));
                 btn_pair_click.style_context().remove_class("paired-btn");
                 btn_pair_click.set_label("Pairing…");
                 let ctx = status_dot.style_context();
@@ -3021,6 +3077,9 @@ pub(crate) fn run() {
         let last_focus_hide = last_focus_hide.clone();
         let row_items = row_items.clone();
         let copied_flash_gen = copied_flash_gen.clone();
+        let mode_syncing = mode_syncing.clone();
+        let phone_paired = phone_paired.clone();
+        let phone_status_gen = phone_status_gen.clone();
 
         set_ui_drainer(Box::new(move || {
                 let mut needs_refresh = false;
@@ -3131,14 +3190,15 @@ pub(crate) fn run() {
                                         .map(|t| t.elapsed() < Duration::from_millis(260))
                                         .unwrap_or(false);
                                     if !bounced {
+                                        mode_syncing.set(true);
                                         if btn_search.is_active() {
                                             btn_search.set_active(false);
                                         }
                                         if !search_entry.text().is_empty() {
                                             search_entry.set_text("");
                                         }
+                                        mode_syncing.set(false);
                                         sw_view("history");
-                                        refresh();
                                         needs_refresh = false;
                                         let pos_mode = lock(&cfg).window_position.clone();
                                         position_window(&win, &pos_mode);
@@ -3180,14 +3240,15 @@ pub(crate) fn run() {
                             }
                             UiEvent::ShowWindow => {
                                 last_focus_hide.set(None);
+                                mode_syncing.set(true);
                                 if btn_search.is_active() {
                                     btn_search.set_active(false);
                                 }
                                 if !search_entry.text().is_empty() {
                                     search_entry.set_text("");
                                 }
+                                mode_syncing.set(false);
                                 sw_view("history");
-                                refresh();
                                 needs_refresh = false;
                                 let pos_mode = lock(&cfg).window_position.clone();
                                 position_window(&win, &pos_mode);
@@ -3226,7 +3287,6 @@ pub(crate) fn run() {
                             }
                             UiEvent::ShowSettings => {
                                 last_focus_hide.set(None);
-                                refresh();
                                 needs_refresh = false;
                                 sw_view("settings");
                                 let pos_mode = lock(&cfg).window_position.clone();
@@ -3242,6 +3302,33 @@ pub(crate) fn run() {
                                 gtk::main_quit();
                             }
                             UiEvent::Status(s) => {
+                                // Show auto-paste notices in the left clip status area so they never
+                                // clobber Phone pairing state or reset the "Paired ✓" button.
+                                if s.starts_with("Install ") || s.starts_with("Auto-paste") {
+                                    let gen = copied_flash_gen.get().wrapping_add(1);
+                                    copied_flash_gen.set(gen);
+                                    status_lbl.set_text(&s);
+                                    let status_lbl_c = status_lbl.clone();
+                                    let flash_c = copied_flash_gen.clone();
+                                    let items_c = row_items.clone();
+                                    glib::timeout_add_local(Duration::from_millis(2400), move || {
+                                        if flash_c.get() == gen {
+                                            let n = items_c.borrow().len();
+                                            let txt = if n == 1 {
+                                                "1 clip".to_string()
+                                            } else {
+                                                format!("{n} clips")
+                                            };
+                                            status_lbl_c.set_text(&txt);
+                                        }
+                                        glib::ControlFlow::Break
+                                    });
+                                    continue;
+                                }
+
+                                let pgen = phone_status_gen.get().wrapping_add(1);
+                                phone_status_gen.set(pgen);
+
                                 let full = format!("Phone: {s}");
                                 gboard_lbl.set_text(&full);
                                 gboard_lbl.set_tooltip_text(Some(&full));
@@ -3249,19 +3336,41 @@ pub(crate) fn run() {
                                 ctx.remove_class("dot-idle");
                                 ctx.remove_class("dot-paired");
                                 ctx.remove_class("dot-error");
-                                if s == "Paired" || s.starts_with("Sent") {
+                                if s == "Paired" {
+                                    phone_paired.set(true);
                                     ctx.add_class("dot-paired");
                                     btn_pair.style_context().add_class("paired-btn");
                                     btn_pair.set_label("Paired ✓");
                                     btn_disconnect.set_sensitive(true);
+                                } else if s.starts_with("Sent") {
+                                    phone_paired.set(true);
+                                    ctx.add_class("dot-paired");
+                                    btn_pair.style_context().add_class("paired-btn");
+                                    btn_pair.set_label("Paired ✓");
+                                    btn_disconnect.set_sensitive(true);
+                                    let gl_c = gboard_lbl.clone();
+                                    let pp_c = phone_paired.clone();
+                                    let pg_c = phone_status_gen.clone();
+                                    glib::timeout_add_local(Duration::from_millis(2200), move || {
+                                        if pg_c.get() == pgen && pp_c.get() {
+                                            gl_c.set_text("Phone: Paired");
+                                            gl_c.set_tooltip_text(Some("Phone: Paired"));
+                                        }
+                                        glib::ControlFlow::Break
+                                    });
+                                } else if s.starts_with("Push Err") {
+                                    ctx.add_class("dot-error");
+                                    if !phone_paired.get() {
+                                        btn_pair.style_context().remove_class("paired-btn");
+                                        btn_pair.set_label("Pair bridge");
+                                    }
                                 } else if s.contains("Err")
                                     || s.contains("first")
                                     || s.contains("404")
                                     || s.contains("Wrong")
                                     || s.contains("Code changed")
-                                    || s.starts_with("Install")
-                                    || s.starts_with("Auto-paste")
                                 {
+                                    phone_paired.set(false);
                                     ctx.add_class("dot-error");
                                     btn_pair.style_context().remove_class("paired-btn");
                                     btn_pair.set_label("Pair bridge");
@@ -3270,12 +3379,13 @@ pub(crate) fn run() {
                                         btn_disconnect.set_sensitive(false);
                                     }
                                 } else {
+                                    if s == "Not connected" {
+                                        phone_paired.set(false);
+                                        btn_disconnect.set_sensitive(false);
+                                    }
                                     ctx.add_class("dot-idle");
                                     btn_pair.style_context().remove_class("paired-btn");
                                     btn_pair.set_label("Pair bridge");
-                                    if s == "Not connected" {
-                                        btn_disconnect.set_sensitive(false);
-                                    }
                                 }
                             }
                             UiEvent::PhoneClip(txt) => {

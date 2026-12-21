@@ -204,7 +204,7 @@ pub(crate) fn load_config() -> Config {
                     cfg.image_send_path = "/clipboard-image".into();
                     migrated = true;
                 }
-                cfg.max_items = cfg.max_items.clamp(1, 5_000);
+                cfg.max_items = cfg.max_items.clamp(10, 5_000);
                 cfg.poll_interval_ms = cfg.poll_interval_ms.clamp(400, 60_000);
                 if migrated {
                     save_config(&cfg);

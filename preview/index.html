@@ -478,11 +478,6 @@
   .mintclip-title { font-weight: 600; }
   .theme-dark .mintclip-title { color: #ececf0; font-size: 15px; }
   .theme-light .mintclip-title { color: #181A1F; font-size: 16px; font-weight: 700; }
-  .btn-back { width: 32px; height: 32px; border: none; background: transparent; border-radius: 10px; }
-  .theme-dark .btn-back { color: #8a8c95; }
-  .theme-dark .btn-back:hover { background: rgba(255,255,255,0.06); color: #ececf0; }
-  .theme-light .btn-back { color: #4A505C; border-radius: 8px; }
-  .theme-light .btn-back:hover { background: #E3E6EC; color: #181A1F; }
 
   /* Pause banner */
   .pause-banner {
@@ -680,28 +675,23 @@
   .theme-light .badge-muted { background: #EFEFF2; color: #646A78; font-weight: 700; }
   .theme-light .badge-tag { background: #E6F4EA; color: #137333; border: 1px solid #CEEAD6; font-weight: 700; }
 
-  /* Floating hover toolbar (matching 10px top / 15px right inset on image cards, pack_end on text cards) */
+  /* Floating hover toolbar (matching gtk::Overlay + set_visible in src/ui.rs) */
   .float-actions {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    opacity: 0;
-    pointer-events: none;
-    flex-shrink: 0;
-  }
-  .mintclip-row.img-row .float-actions {
+    display: none;
     position: absolute;
     top: 10px;
     right: 15px;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
   }
-  .mintclip-row.text-row .float-actions {
-    margin-top: 1px;
-    margin-right: 6px;
+  .theme-light .float-actions {
+    top: 6px;
+    right: 8px;
   }
   .mintclip-row:hover .float-actions,
   .mintclip-row.selected .float-actions {
-    opacity: 1;
-    pointer-events: auto;
+    display: flex;
   }
   .theme-dark .float-actions {
     background-image: linear-gradient(to bottom, rgba(42, 43, 48, 0.96), rgba(30, 31, 35, 0.96));
@@ -1000,6 +990,8 @@
     padding: 40px 20px;
     text-align: center;
     font-size: 12.5px;
+    white-space: pre-line;
+    line-height: 1.45;
   }
   .theme-dark .empty-state { color: #8a8c95; }
   .theme-light .empty-state { color: #646A78; }
@@ -1078,13 +1070,13 @@
 
       <!-- Settings Header -->
       <div class="mintclip-settings-header hidden" id="header-settings">
-        <button class="btn-back" id="btn-back" title="Back to Clipboard"></button>
+        <button class="header-icon-btn" id="btn-back" title="Back to Clipboard"></button>
         <span class="mintclip-title">Settings</span>
       </div>
 
       <!-- Pause Banner -->
       <div class="pause-banner" id="pause-banner">
-        <span>Clipboard capture is paused</span>
+        <span>Capture paused — new copies aren't saved</span>
         <button id="btn-resume-banner">Resume</button>
       </div>
 
@@ -1123,8 +1115,8 @@
   <div class="modal-bg" id="tag-modal">
     <div class="modal dark" id="tag-modal-card">
       <div class="setting-title" id="tag-modal-title">Add tag</div>
-      <div class="setting-desc">Short label shown beside this clip and searchable from the search bar.</div>
-      <input class="mintclip-input" id="tag-modal-input" type="text" placeholder="e.g. work, api-key, invoice">
+      <div class="setting-desc">Label this clip so you can remember &amp; search it:</div>
+      <input class="mintclip-input" id="tag-modal-input" type="text" placeholder="e.g. API key, Wi-Fi, Address">
       <div class="modal-actions">
         <button class="secondary-btn" id="tag-cancel">Cancel</button>
         <button class="suggested-action" id="tag-save">Save tag</button>
@@ -1284,7 +1276,10 @@ function renderClips() {
   const rows = filteredClips();
   document.getElementById('status-lbl').textContent = `${rows.length} clip${rows.length === 1 ? '' : 's'}`;
   if (!rows.length) {
-    container.innerHTML = `<div class="empty-state">No clips match this filter.</div>`;
+    const emptyMsg = !state.searchQuery.trim() && state.filter === 'all'
+      ? 'No clips yet\nCopy text or an image to get started.'
+      : 'No matching clips\nTry clearing your search or switching filters.';
+    container.innerHTML = `<div class="empty-state">${emptyMsg}</div>`;
     return;
   }
   let html = '';
@@ -1322,9 +1317,9 @@ function renderClips() {
     if (r.kind === 'image') {
       inner = `<div class="row-top">${qNum}<div class="row-body"><div class="clip-thumb-box">${r.svg}</div>${badges.length ? `<div class="meta-row">${badges.join('')}</div>` : ''}</div></div>${toolbar}`;
     } else if (r.color) {
-      inner = `<div class="row-top">${qNum}<div class="row-body"><div class="hex-row"><span class="swatch" style="background:${r.color}"></span><span class="hex-code">${escapeHtml(r.text)}</span></div>${badges.length ? `<div class="meta-row">${badges.join('')}</div>` : ''}</div>${toolbar}</div>`;
+      inner = `<div class="row-top">${qNum}<div class="row-body"><div class="hex-row"><span class="swatch" style="background:${r.color}"></span><span class="hex-code">${escapeHtml(r.text)}</span></div>${badges.length ? `<div class="meta-row">${badges.join('')}</div>` : ''}</div></div>${toolbar}`;
     } else {
-      inner = `<div class="row-top">${qNum}<div class="row-body"><div class="clip-text">${escapeHtml(r.text)}</div>${badges.length ? `<div class="meta-row">${badges.join('')}</div>` : ''}</div>${toolbar}</div>`;
+      inner = `<div class="row-top">${qNum}<div class="row-body"><div class="clip-text">${escapeHtml(r.text)}</div>${badges.length ? `<div class="meta-row">${badges.join('')}</div>` : ''}</div></div>${toolbar}`;
     }
     html += `<div class="${cls.join(' ')}" data-id="${r.id}">${inner}</div>`;
   });
@@ -1411,6 +1406,8 @@ function renderPicker(targetId, items, isSymbol) {
   const el = document.getElementById(targetId);
   const q = state.searchQuery.trim().toLowerCase();
   const filtered = q ? items.filter(([g, n]) => g.includes(q) || n.includes(q)) : items;
+  const noun = isSymbol ? 'symbol' : 'emoji';
+  document.getElementById('status-lbl').textContent = `${filtered.length} ${noun}${filtered.length === 1 ? '' : 's'}`;
   if (!filtered.length) {
     el.innerHTML = `<div class="empty-state" style="grid-column:1/-1">No matches</div>`;
     return;
@@ -1419,6 +1416,13 @@ function renderPicker(targetId, items, isSymbol) {
   el.querySelectorAll('.picker-tile').forEach(b => {
     b.addEventListener('click', () => showToast(`Copied ${b.textContent} (preview)`));
   });
+}
+
+function renderActiveView() {
+  if (state.mode === 'clips') renderClips();
+  else if (state.mode === 'emoji') renderPicker('view-emoji', EMOJIS, false);
+  else if (state.mode === 'symbols') renderPicker('view-symbols', SYMBOLS, true);
+  else renderSettings();
 }
 
 function renderSettings() {
@@ -1498,7 +1502,7 @@ function renderSettings() {
           <div class="setting-title">Auto-send new clips to phone</div>
           <div class="setting-desc">Push desktop text and screenshot copies to phone automatically</div>
         </div>
-        <button class="gtk-switch on"></button>
+        <button class="gtk-switch"></button>
       </div>
       <div class="sep"></div>
       <div class="setting-row">
@@ -1506,7 +1510,7 @@ function renderSettings() {
           <div class="setting-title">Poll interval (ms)</div>
           <div class="setting-desc">Check phone bridge for updates every N ms (400–60000)</div>
         </div>
-        <input class="mintclip-input" type="number" value="1200" style="width:80px;text-align:center">
+        <input class="mintclip-input" type="number" value="1500" style="width:80px;text-align:center">
       </div>
     </div>
 
@@ -1560,10 +1564,21 @@ function syncUI() {
   document.getElementById('pause-banner').classList.toggle('open', state.paused && isClips);
   document.getElementById('search-wrap').classList.toggle('open', state.searchOpen && !isSettings);
 
+  const searchInput = document.getElementById('search-input');
+  searchInput.placeholder = state.mode === 'emoji'
+    ? 'Search emojis…  Click to insert'
+    : state.mode === 'symbols'
+      ? 'Search symbols…  Click to insert'
+      : 'Search clips or tags…  Enter to paste';
+
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('checked', b.dataset.mode === state.mode));
   document.querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('checked', b.dataset.filter === state.filter));
   document.getElementById('btn-search').classList.toggle('checked', state.searchOpen);
-  document.getElementById('btn-pin-win').classList.toggle('checked', state.winPinned);
+  const btnPinWin = document.getElementById('btn-pin-win');
+  btnPinWin.classList.toggle('checked', state.winPinned);
+  btnPinWin.title = state.winPinned
+    ? "Window pinned — click outside won't close"
+    : 'Keep window open when clicking outside';
   const btnPause = document.getElementById('btn-pause');
   btnPause.classList.toggle('checked', state.paused);
   btnPause.innerHTML = svgIcon(state.paused ? 'play' : 'pause', 18);
@@ -1582,10 +1597,7 @@ function syncUI() {
   document.getElementById('ctl-backdrop').classList.toggle('active', state.backdrop);
   document.getElementById('ctl-alt').classList.toggle('active', state.altHeld);
 
-  if (state.mode === 'clips') renderClips();
-  else if (state.mode === 'emoji') renderPicker('view-emoji', EMOJIS, false);
-  else if (state.mode === 'symbols') renderPicker('view-symbols', SYMBOLS, true);
-  else renderSettings();
+  renderActiveView();
 }
 
 function setTheme(t) { state.theme = t; syncUI(); }
@@ -1593,8 +1605,8 @@ function setTheme(t) { state.theme = t; syncUI(); }
 function openCtxMenu(x, y, items) {
   const m = document.getElementById('ctx-menu');
   m.className = `ctx-menu open ${state.theme}`;
-  m.style.left = Math.min(x, window.innerWidth - 180) + 'px';
-  m.style.top = Math.min(y, window.innerHeight - 100) + 'px';
+  m.style.left = Math.max(8, Math.min(x, window.innerWidth - 180)) + 'px';
+  m.style.top = Math.max(8, Math.min(y, window.innerHeight - 100)) + 'px';
   m.innerHTML = items.map((it, i) => `<button data-i="${i}">${escapeHtml(it.label)}</button>`).join('');
   m.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
     m.classList.remove('open');
@@ -1613,6 +1625,9 @@ function openTagDialog(id) {
   document.getElementById('tag-modal').classList.add('open');
   setTimeout(() => input.focus(), 10);
 }
+document.getElementById('tag-modal').addEventListener('click', e => {
+  if (e.target === e.currentTarget) e.currentTarget.classList.remove('open');
+});
 document.getElementById('tag-cancel').addEventListener('click', () => document.getElementById('tag-modal').classList.remove('open'));
 document.getElementById('tag-save').addEventListener('click', () => {
   const c = state.clips.find(x => x.id === tagTargetId);
@@ -1626,7 +1641,17 @@ document.getElementById('tag-modal-input').addEventListener('keydown', e => {
 });
 
 // Wire Linclip controls
-document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { state.mode = b.dataset.mode; syncUI(); }));
+function switchMode(target) {
+  const prev = state.mode;
+  state.mode = target;
+  if (prev !== target && target !== 'settings') {
+    state.searchQuery = '';
+    document.getElementById('search-input').value = '';
+  }
+  syncUI();
+  document.getElementById('scroll-area').scrollTop = 0;
+}
+document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => switchMode(b.dataset.mode)));
 document.querySelectorAll('[data-filter]').forEach(b => b.addEventListener('click', () => { state.filter = b.dataset.filter; syncUI(); }));
 document.getElementById('btn-search').addEventListener('click', () => {
   state.searchOpen = !state.searchOpen;
@@ -1635,7 +1660,7 @@ document.getElementById('btn-search').addEventListener('click', () => {
   syncUI();
   if (state.searchOpen) setTimeout(() => document.getElementById('search-input').focus(), 10);
 });
-document.getElementById('search-input').addEventListener('input', e => { state.searchQuery = e.target.value; syncUI(); });
+document.getElementById('search-input').addEventListener('input', e => { state.searchQuery = e.target.value; renderActiveView(); });
 document.getElementById('btn-pin-win').addEventListener('click', () => { state.winPinned = !state.winPinned; syncUI(); });
 document.getElementById('btn-pause').addEventListener('click', () => { state.paused = !state.paused; syncUI(); });
 document.getElementById('btn-resume-banner').addEventListener('click', () => { state.paused = false; syncUI(); });
@@ -1644,8 +1669,8 @@ document.getElementById('btn-clear').addEventListener('click', () => {
   syncUI();
   showToast('Cleared unpinned clips (preview)');
 });
-document.getElementById('btn-settings').addEventListener('click', () => { state.mode = 'settings'; syncUI(); });
-document.getElementById('btn-back').addEventListener('click', () => { state.mode = 'clips'; syncUI(); });
+document.getElementById('btn-settings').addEventListener('click', () => switchMode('settings'));
+document.getElementById('btn-back').addEventListener('click', () => switchMode('clips'));
 document.getElementById('btn-quit').addEventListener('click', () => showToast('Would quit Linclip (preview)'));
 
 // Wire Preview bar controls

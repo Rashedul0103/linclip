@@ -66,26 +66,6 @@ pub(crate) fn load_tray_icon_pixmap() -> Vec<ksni::Icon> {
     }]
 }
 
-pub(crate) fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
-    let button = gtk::Button::new();
-    let image = gtk::Image::from_icon_name(Some(icon), gtk::IconSize::Button);
-    button.set_image(Some(&image));
-    button.set_always_show_image(true);
-    button.set_tooltip_text(Some(tooltip));
-    button.set_valign(gtk::Align::Center);
-    button
-}
-
-pub(crate) fn icon_toggle_button(icon: &str, tooltip: &str) -> gtk::ToggleButton {
-    let button = gtk::ToggleButton::new();
-    let image = gtk::Image::from_icon_name(Some(icon), gtk::IconSize::Button);
-    button.set_image(Some(&image));
-    button.set_always_show_image(true);
-    button.set_tooltip_text(Some(tooltip));
-    button.set_valign(gtk::Align::Center);
-    button
-}
-
 const LIGHT_CSS: &str = r#"
 window.mintclip-popup { background: #F5F6F8; color: #181A1F; border: 1px solid #D4D7DF; border-radius: 12px; }
 .mintclip-header { padding: 0; background: #EFEFF2; border-bottom: 1px solid #E5E7EC; border-top-left-radius: 11px; border-top-right-radius: 11px; }
@@ -118,6 +98,7 @@ row.mintclip-row { background: #FFFFFF; border: 1px solid #E2E4E9; border-radius
 row.mintclip-row:hover { background: #FAFBFD; border-color: #C8CDD6; }
 row.mintclip-row-pinned { background: {{ACCENT_SOFT_PIN}}; border-color: {{ACCENT_BORDER}}; border-left-width: 3px; border-left-color: {{ACCENT}}; }
 row.mintclip-row:selected { background: {{ACCENT_SOFT}}; border-color: {{ACCENT_BORDER}}; border-left-width: 3px; border-left-color: {{ACCENT}}; color: #181A1F; }
+.clip-thumb { border-radius: 11px; }
 .clip-text { font-size: 12.5px; color: #181A1F; }
 .hex-code { font-family: monospace; font-size: 13px; font-weight: 600; color: #181A1F; }
 .quick-num { background: #EFEFF2; color: #181A1F; border: 1px solid #CFD4DE; border-radius: 6px; min-width: 22px; min-height: 22px; padding: 0 5px; font-size: 11px; font-weight: 700; }
@@ -346,7 +327,6 @@ row.mintclip-row:selected, row.mintclip-row:selected:hover {
 }
 .clip-thumb {
     border-radius: 11px;
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 8px 16px -6px rgba(0, 0, 0, 0.65);
 }
 .clip-text { font-size: 13px; color: #ececf0; }
 .hex-code { font-family: monospace; font-size: 13px; font-weight: 600; color: #ececf0; }

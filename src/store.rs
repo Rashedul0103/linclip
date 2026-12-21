@@ -186,6 +186,20 @@ fn extract_attr_value(attrs: &str, attr_name: &str) -> Option<String> {
     None
 }
 
+fn find_tag_end(s: &str) -> Option<usize> {
+    let mut quote: Option<u8> = None;
+    for (idx, b) in s.bytes().enumerate() {
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if b == b'"' || b == b'\'' => quote = Some(b),
+            None if b == b'>' => return Some(idx),
+            None => {}
+        }
+    }
+    None
+}
+
 /// Returns true only when clipboard HTML carries actual visual/semantic formatting,
 /// ignoring boilerplate wrappers emitted by browsers/editors on plain text copies.
 pub(crate) fn is_meaningful_html(html: &str) -> bool {
@@ -200,7 +214,7 @@ pub(crate) fn is_meaningful_html(html: &str) -> bool {
             i += 1;
             continue;
         }
-        let Some(close_rel) = cleaned[i + 1..].find('>') else {
+        let Some(close_rel) = find_tag_end(&cleaned[i + 1..]) else {
             break;
         };
         let inner = cleaned[i + 1..i + 1 + close_rel].trim();
@@ -407,18 +421,41 @@ impl Store {
             })
             .unwrap_or_default();
         for (id, content, html_opt, rtf_opt) in rows {
-            let new_html = html_opt.filter(|h| is_meaningful_html(h));
-            let new_rtf = rtf_opt.filter(|r| is_meaningful_rtf(r));
+            let new_html = html_opt.as_deref().filter(|h| is_meaningful_html(h)).map(str::to_string);
+            let new_rtf = rtf_opt.as_deref().filter(|r| is_meaningful_rtf(r)).map(str::to_string);
+            if new_html == html_opt && new_rtf == rtf_opt {
+                continue;
+            }
             let new_digest = Self::text_digest(&content, new_html.as_deref(), new_rtf.as_deref());
-            let _ = conn.execute(
-                "UPDATE OR IGNORE clips SET html_content = ?1, rtf_content = ?2, sha256 = ?3 WHERE id = ?4",
-                params![new_html, new_rtf, new_digest, id],
-            );
-            // If UPDATE OR IGNORE skipped due to sha256 collision, still clear the bogus columns.
-            let _ = conn.execute(
-                "UPDATE clips SET html_content = ?1, rtf_content = ?2 WHERE id = ?3",
-                params![new_html, new_rtf, id],
-            );
+            let updated = conn
+                .execute(
+                    "UPDATE OR IGNORE clips SET html_content = ?1, rtf_content = ?2, sha256 = ?3 WHERE id = ?4",
+                    params![new_html, new_rtf, new_digest, id],
+                )
+                .unwrap_or(0);
+            if updated == 0 {
+                if let Ok(existing_id) = conn.query_row(
+                    "SELECT id FROM clips WHERE sha256 = ?1 AND id != ?2",
+                    params![new_digest, id],
+                    |r| r.get::<_, i64>(0),
+                ) {
+                    let _ = conn.execute(
+                        "UPDATE clips SET \
+                             pinned = MAX(pinned, (SELECT pinned FROM clips WHERE id = ?1)), \
+                             last_used = MAX(last_used, (SELECT last_used FROM clips WHERE id = ?1)), \
+                             source = CASE WHEN source = 'phone' OR (SELECT source FROM clips WHERE id = ?1) = 'phone' THEN 'phone' ELSE source END, \
+                             tag = COALESCE(NULLIF(tag, ''), (SELECT tag FROM clips WHERE id = ?1)) \
+                         WHERE id = ?2",
+                        params![id, existing_id],
+                    );
+                    let _ = conn.execute("DELETE FROM clips WHERE id = ?1", params![id]);
+                } else {
+                    let _ = conn.execute(
+                        "UPDATE clips SET html_content = ?1, rtf_content = ?2 WHERE id = ?3",
+                        params![new_html, new_rtf, id],
+                    );
+                }
+            }
         }
     }
 

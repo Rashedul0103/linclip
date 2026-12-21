@@ -11,6 +11,32 @@ use crate::config::{
 };
 use crate::tray::{UiBus, UiEvent};
 
+fn percent_encode(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for b in input.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(&mut out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+fn url_origin(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{}://{}",
+        scheme.to_ascii_lowercase(),
+        authority.to_ascii_lowercase()
+    ))
+}
+
 fn append_query_params(base: &str, params: &[(&str, &str)]) -> String {
     let mut out = base.to_string();
     let mut has_q = out.contains('?');
@@ -20,9 +46,9 @@ fn append_query_params(base: &str, params: &[(&str, &str)]) -> String {
         }
         out.push(if has_q { '&' } else { '?' });
         has_q = true;
-        out.push_str(k);
+        out.push_str(&percent_encode(k));
         out.push('=');
-        out.push_str(v);
+        out.push_str(&percent_encode(v));
     }
     out
 }
@@ -373,7 +399,7 @@ pub(crate) fn spawn_sync_worker(
                         return;
                     }
                     let cfg = lock(cfg_state).clone();
-                    recent_pushed.insert(sha256_hex(text.trim()), now_secs());
+                    let text_digest = sha256_hex(text.trim());
                     *msg_seq = msg_seq.wrapping_add(1);
                     let msg_id = format!("linclip-{}-{}", now_millis(), *msg_seq);
                     let send_url = append_query_params(
@@ -387,6 +413,7 @@ pub(crate) fn spawn_sync_worker(
                     });
                     match agent.post(&send_url).send_json(body) {
                         Ok(_) => {
+                            recent_pushed.insert(text_digest, now_secs());
                             ui_bus.send(UiEvent::Status("Sent to phone".into()));
                         }
                         Err(ureq::Error::Status(401 | 403, _)) => {
@@ -434,7 +461,7 @@ pub(crate) fn spawn_sync_worker(
                         return;
                     }
                     let cfg = lock(cfg_state).clone();
-                    recent_pushed_imgs.insert(sha256_bytes(&bytes), now_secs());
+                    let img_digest = sha256_bytes(&bytes);
                     *msg_seq = msg_seq.wrapping_add(1);
                     let msg_id = format!("linclip-{}-{}", now_millis(), *msg_seq);
                     let send_url = append_query_params(
@@ -452,6 +479,7 @@ pub(crate) fn spawn_sync_worker(
                         .send_bytes(&bytes)
                     {
                         Ok(_) => {
+                            recent_pushed_imgs.insert(img_digest, now_secs());
                             ui_bus.send(UiEvent::Status("Sent image to phone".into()));
                         }
                         Err(ureq::Error::Status(401 | 403, _)) => {
@@ -626,37 +654,44 @@ pub(crate) fn spawn_sync_worker(
                                                 }
                                             }
                                         } else {
-                                            let full_img_url = append_query_params(
-                                                &join_url(&cfg.gboard_url, image_url),
-                                                &[
-                                                    (cfg.pair_field.as_str(), &pairing_code),
-                                                    ("clientId", &client_id),
-                                                ],
-                                            );
-                                            if let Ok(img_resp) = agent.get(&full_img_url).call() {
-                                                let mut bytes = Vec::new();
-                                                let limit = (MAX_IMAGE_BYTES + 1) as u64;
-                                                if img_resp
-                                                    .into_reader()
-                                                    .take(limit)
-                                                    .read_to_end(&mut bytes)
-                                                    .is_ok()
-                                                    && !bytes.is_empty()
-                                                    && bytes.len() <= MAX_IMAGE_BYTES
-                                                {
-                                                    if let Some(mime) =
-                                                        detect_allowed_image_mime(&bytes)
+                                            let joined_img_url = join_url(&cfg.gboard_url, image_url);
+                                            let same_origin = url_origin(&joined_img_url)
+                                                .zip(url_origin(&normalize_url(&cfg.gboard_url)))
+                                                .map(|(a, b)| a == b)
+                                                .unwrap_or(false);
+                                            if same_origin {
+                                                let full_img_url = append_query_params(
+                                                    &joined_img_url,
+                                                    &[
+                                                        (cfg.pair_field.as_str(), &pairing_code),
+                                                        ("clientId", &client_id),
+                                                    ],
+                                                );
+                                                if let Ok(img_resp) = agent.get(&full_img_url).call() {
+                                                    let mut bytes = Vec::new();
+                                                    let limit = (MAX_IMAGE_BYTES + 1) as u64;
+                                                    if img_resp
+                                                        .into_reader()
+                                                        .take(limit)
+                                                        .read_to_end(&mut bytes)
+                                                        .is_ok()
+                                                        && !bytes.is_empty()
+                                                        && bytes.len() <= MAX_IMAGE_BYTES
                                                     {
-                                                        let img_h = sha256_bytes(&bytes);
-                                                        let is_echo = recent_pushed_imgs
-                                                            .get(&img_h)
-                                                            .map(|ts| now_secs() - ts < 120.0)
-                                                            .unwrap_or(false);
-                                                        if !is_echo {
-                                                            ui_bus.send(UiEvent::PhoneImage {
-                                                                mime,
-                                                                bytes,
-                                                            });
+                                                        if let Some(mime) =
+                                                            detect_allowed_image_mime(&bytes)
+                                                        {
+                                                            let img_h = sha256_bytes(&bytes);
+                                                            let is_echo = recent_pushed_imgs
+                                                                .get(&img_h)
+                                                                .map(|ts| now_secs() - ts < 120.0)
+                                                                .unwrap_or(false);
+                                                            if !is_echo {
+                                                                ui_bus.send(UiEvent::PhoneImage {
+                                                                    mime,
+                                                                    bytes,
+                                                                });
+                                                            }
                                                         }
                                                     }
                                                 }
