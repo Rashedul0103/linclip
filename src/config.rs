@@ -129,13 +129,31 @@ X-GNOME-Autostart-enabled=true\n";
 
 pub(crate) fn migrate_autostart_if_needed() {
     let path = autostart_file();
-    if let Ok(raw) = fs::read_to_string(&path) {
-        if raw.lines().any(|l| {
-            let t = l.trim();
-            t == "Exec=linclip" || t == "Exec=/usr/bin/linclip"
-        }) {
-            set_autostart_enabled(true);
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return;
+    };
+    let mut changed = false;
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("Exec=") {
+            let cmd = rest.trim();
+            let has_bg = cmd
+                .split_whitespace()
+                .any(|tok| matches!(tok, "--background" | "--hidden" | "--tray"));
+            if !has_bg && !cmd.is_empty() && !cmd.contains("--show") {
+                let cleaned = cmd.replace(" %u", "").replace(" %U", "");
+                out.push(format!("Exec={} --background", cleaned.trim()));
+                changed = true;
+                continue;
+            }
         }
+        out.push(line.to_string());
+    }
+    if changed {
+        let mut content = out.join("\n");
+        content.push('\n');
+        let _ = fs::write(path, content);
     }
 }
 

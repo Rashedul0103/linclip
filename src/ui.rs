@@ -550,9 +550,15 @@ pub(crate) fn run() {
         return;
     }
 
-    let start_hidden = args
-        .iter()
-        .any(|a| matches!(a.as_str(), "--background" | "--hidden" | "--tray"));
+    let launched_by_autostart = env::var_os("DESKTOP_AUTOSTART_ID")
+        .map(|v| !v.is_empty())
+        .unwrap_or(false);
+    let explicit_show = args.iter().any(|a| a == "--show");
+    let start_hidden = !explicit_show
+        && (launched_by_autostart
+            || args
+                .iter()
+                .any(|a| matches!(a.as_str(), "--background" | "--hidden" | "--tray")));
 
     if start_hidden {
         if send_ipc("PING") {
@@ -655,13 +661,7 @@ pub(crate) fn run() {
             | gdk::EventMask::POINTER_MOTION_MASK
             | gdk::EventMask::LEAVE_NOTIFY_MASK,
     );
-    if let Some(screen) = gdk::Screen::default() {
-        if screen.is_composited() {
-            if let Some(visual) = screen.rgba_visual() {
-                win.set_visual(Some(&visual));
-            }
-        }
-    }
+    // Opaque default visual so the popup never becomes transparent on any compositor.
 
     // Drag header to move, drag 7px edges/corners to resize
     win.connect_motion_notify_event(|w, ev| {
@@ -701,6 +701,7 @@ pub(crate) fn run() {
     });
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    root.style_context().add_class("mintclip-root");
     win.add(&root);
 
     // Header Stack (non-homogeneous so Settings header stays compact)
@@ -1713,17 +1714,6 @@ pub(crate) fn run() {
                                     );
                                     let _ = cr.paint();
                                 }
-                                let gloss = gtk::cairo::LinearGradient::new(
-                                    0.0,
-                                    0.0,
-                                    0.0,
-                                    (h * 0.28).max(1.0),
-                                );
-                                gloss.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 0.08);
-                                gloss.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.0);
-                                let _ = cr.set_source(&gloss);
-                                cr.rectangle(0.0, 0.0, w, h * 0.28);
-                                let _ = cr.fill();
                                 let _ = cr.restore();
                                 draw_rounded_rect(
                                     cr,
@@ -1733,7 +1723,7 @@ pub(crate) fn run() {
                                     (h - 1.0).max(1.0),
                                     (r - 0.5).max(0.0),
                                 );
-                                cr.set_source_rgba(1.0, 1.0, 1.0, 0.10);
+                                cr.set_source_rgb(0.24, 0.26, 0.31);
                                 cr.set_line_width(1.0);
                                 let _ = cr.stroke();
                                 glib::Propagation::Stop
@@ -1802,7 +1792,7 @@ pub(crate) fn run() {
                             draw_rounded_rect(cr, 0.5, 0.5, 21.0, 21.0, 5.5);
                             cr.set_source_rgba(cr_r, cr_g, cr_b, cr_a);
                             let _ = cr.fill_preserve();
-                            cr.set_source_rgba(0.5, 0.5, 0.5, 0.42);
+                            cr.set_source_rgb(0.45, 0.47, 0.52);
                             cr.set_line_width(1.0);
                             let _ = cr.stroke();
                             glib::Propagation::Stop
