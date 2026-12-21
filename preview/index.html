@@ -1,0 +1,1746 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Linclip v0.6.14 — Linux Mint Visual Preview</title>
+<link rel="icon" href="/icon.png">
+<style>
+  :root {
+    --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { min-height: 100%; }
+  body {
+    min-height: 100vh;
+    min-height: 100dvh;
+    font-family: "Inter", "SF Pro Text", "Segoe UI", "Cantarell", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 14px;
+    padding: 12px 12px 46px;
+    color: #ececf0;
+    transition: background 250ms var(--ease);
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  body.bg-desk { padding-bottom: 16px; }
+
+  /* Simulated Linux Mint Cinnamon wallpaper vs neutral dark desk */
+  body.bg-mint {
+    background:
+      radial-gradient(900px 560px at 18% 20%, rgba(114, 185, 114, 0.34), transparent 62%),
+      radial-gradient(840px 540px at 84% 78%, rgba(49, 130, 128, 0.38), transparent 60%),
+      radial-gradient(620px 420px at 62% 14%, rgba(135, 184, 70, 0.16), transparent 58%),
+      linear-gradient(135deg, #1b2824 0%, #152126 52%, #1d2d27 100%);
+  }
+  body.bg-desk {
+    background:
+      radial-gradient(800px 480px at 50% -10%, rgba(255,255,255,0.055), transparent 60%),
+      #0b0b0d;
+  }
+
+  /* Faint Cinnamon-style desktop icons / panel strictly outside the popup so transparency bugs are unmistakable */
+  .mint-panel {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    height: 36px;
+    background: rgba(20, 22, 24, 0.88);
+    border-top: 1px solid rgba(255,255,255,0.08);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    font-size: 12px;
+    color: #cfd3da;
+    pointer-events: none;
+    z-index: 1;
+  }
+  body.bg-desk .mint-panel { opacity: 0; }
+  .mint-panel-left { display: flex; align-items: center; gap: 10px; font-weight: 600; color: #8ec97b; }
+  .mint-panel-right { display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: #aeb4be; }
+
+  /* Subtle wallpaper watermark behind the popup to prove opacity */
+  .bg-pattern {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.22;
+    background-image:
+      linear-gradient(30deg, rgba(255,255,255,0.06) 1px, transparent 1px),
+      linear-gradient(150deg, rgba(255,255,255,0.05) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+  body.bg-desk .bg-pattern { opacity: 0; }
+
+  /* Preview controls bar (strictly OUTSIDE the Linclip window) */
+  .preview-bar {
+    position: relative;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 12px;
+    background: rgba(18, 20, 24, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 12px 30px -10px rgba(0,0,0,0.65);
+    font-size: 11.5px;
+    color: #c8cbd4;
+    max-width: min(100%, 760px);
+    flex-shrink: 0;
+  }
+  .preview-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding-right: 8px;
+    margin-right: 2px;
+    border-right: 1px solid rgba(255,255,255,0.12);
+    font-weight: 600;
+    color: #ececf0;
+    white-space: nowrap;
+  }
+  .preview-badge img { width: 16px; height: 16px; border-radius: 4px; }
+  .preview-bar button, .preview-bar select {
+    appearance: none;
+    background: rgba(255,255,255,0.06);
+    color: #d6d9e2;
+    border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 7px;
+    padding: 4px 9px;
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .preview-bar button:hover, .preview-bar select:hover { background: rgba(255,255,255,0.12); color: #fff; }
+  .preview-bar button.active {
+    background: rgba(76, 141, 255, 0.22);
+    border-color: rgba(76, 141, 255, 0.55);
+    color: #9ec0ff;
+  }
+  .preview-bar select option { background: #1d1e21; color: #ececf0; }
+
+  .preview-note {
+    position: relative;
+    font-size: 11px;
+    color: rgba(236,236,240,0.62);
+    text-align: center;
+    line-height: 1.4;
+    max-width: min(92vw, 620px);
+    pointer-events: none;
+    z-index: 2;
+    flex-shrink: 0;
+  }
+
+  /* Toast feedback for copy/paste inside preview */
+  .preview-toast {
+    position: fixed;
+    bottom: 52px;
+    left: 50%;
+    transform: translateX(-50%) translateY(8px);
+    background: rgba(22, 24, 28, 0.94);
+    border: 1px solid rgba(76, 141, 255, 0.4);
+    color: #ececf0;
+    padding: 6px 12px;
+    border-radius: 99px;
+    font-size: 12px;
+    max-width: calc(100vw - 24px);
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+    z-index: 60;
+  }
+  .preview-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* =====================================================================
+     EXACT LINCLIP WINDOW (mirrored 1:1 from src/theme.rs + src/ui.rs)
+     Default size: 410 x 540 (min 360 x 400), scaled cleanly on phones
+     ===================================================================== */
+  .win-wrap {
+    position: relative;
+    z-index: 10;
+    flex: 1 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+  }
+
+  .win-stage {
+    position: relative;
+    width: 410px;
+    height: 540px;
+    flex-shrink: 0;
+  }
+
+  .mintclip-popup {
+    width: 410px;
+    height: 540px;
+    min-width: 360px;
+    min-height: 400px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+    resize: both;
+    transform-origin: top left;
+    /* Compositor shadow (X11/Wayland) */
+    filter: drop-shadow(0 28px 46px rgba(0, 0, 0, 0.58)) drop-shadow(0 8px 16px rgba(0, 0, 0, 0.38));
+  }
+  body.is-scaled .mintclip-popup {
+    resize: none;
+  }
+
+  /* DARK_CSS (1:1 from src/theme.rs) */
+  .mintclip-popup.theme-dark {
+    background-color: #1d1e21;
+    background-image: linear-gradient(to bottom, #1d1e21, #151618);
+    color: #ececf0;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 20px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  }
+  .mintclip-popup.theme-dark.backdrop {
+    background-color: #1d1e21;
+    background-image: linear-gradient(to bottom, #1d1e21, #151618);
+  }
+
+  /* LIGHT_CSS (1:1 from src/theme.rs) */
+  .mintclip-popup.theme-light {
+    background: #F5F6F8;
+    color: #181A1F;
+    border: 1px solid #D4D7DF;
+    border-radius: 12px;
+    filter: drop-shadow(0 20px 38px rgba(0, 0, 0, 0.28)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.14));
+  }
+
+  .mintclip-popup button {
+    font: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mintclip-popup button:focus-visible,
+  .mintclip-popup input:focus-visible {
+    outline: 2px solid #4c8dff;
+    outline-offset: 2px;
+  }
+  .mintclip-popup svg.ic {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    display: block;
+    flex-shrink: 0;
+  }
+  .mintclip-popup svg.ic.filled {
+    fill: currentColor;
+  }
+
+  /* Header */
+  .mintclip-header { flex-shrink: 0; }
+  .theme-dark .mintclip-header { padding: 0; background: transparent; border: none; }
+  .theme-light .mintclip-header {
+    padding: 0;
+    background: #EFEFF2;
+    border-bottom: 1px solid #E5E7EC;
+    border-top-left-radius: 11px;
+    border-top-right-radius: 11px;
+  }
+
+  .top-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .theme-dark .top-bar { padding: 12px 14px 10px; background: transparent; }
+  .theme-light .top-bar { padding: 8px 10px 4px; background: transparent; }
+
+  .spacer { flex: 1; }
+
+  /* Segmented control: Clips | Emoji | Symbols */
+  .filter-track {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .theme-dark .filter-track {
+    background-image: linear-gradient(to bottom, #0f1012, #141517);
+    background-color: #121315;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 12px;
+    padding: 3px;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.03);
+  }
+  .theme-light .filter-track {
+    background: #E4E6EB;
+    border: none;
+    border-radius: 8px;
+    padding: 2px;
+  }
+
+  .filter-tab {
+    border: none;
+    background: transparent;
+    transition: color 200ms var(--ease), background-color 250ms var(--ease), box-shadow 250ms var(--ease);
+  }
+  .theme-dark .filter-tab {
+    border-radius: 9px;
+    padding: 7px 14px;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.07px;
+    color: #8a8c95;
+  }
+  .theme-dark .filter-tab:hover { color: #ececf0; }
+  .theme-dark .filter-tab.checked {
+    background-image: linear-gradient(to bottom, #3d3f45, #2c2e33);
+    background-color: #34363c;
+    color: #ffffff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 6px 12px -6px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  }
+  .theme-light .filter-tab {
+    border-radius: 6px;
+    padding: 3px 10px;
+    min-height: 20px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: #646A78;
+  }
+  .theme-light .filter-tab:hover { background-color: rgba(0, 0, 0, 0.04); color: #181A1F; }
+  .theme-light .filter-tab.checked {
+    background-color: #FFFFFF;
+    color: #181A1F;
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  /* Header icon buttons: search, pin, pause, clear, settings */
+  .header-icon-btn {
+    border: none;
+    background: transparent;
+    padding: 0;
+  }
+  .theme-dark .header-icon-btn {
+    border-radius: 10px;
+    width: 36px;
+    height: 36px;
+    color: #8a8c95;
+    transition: background-color 200ms var(--ease), border-color 200ms var(--ease), box-shadow 250ms var(--ease);
+  }
+  .theme-dark .header-icon-btn:hover { background-color: rgba(255, 255, 255, 0.06); color: #ececf0; }
+  .theme-dark .header-icon-btn.checked {
+    background-image: linear-gradient(to bottom, rgba(76, 141, 255, 0.20), rgba(76, 141, 255, 0.09));
+    background-color: rgba(76, 141, 255, 0.14);
+    color: #4c8dff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(76, 141, 255, 0.38), 0 6px 16px -6px rgba(76, 141, 255, 0.55);
+  }
+  .theme-light .header-icon-btn {
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 3px 5px;
+    min-width: 28px;
+    min-height: 28px;
+    color: #4A505C;
+  }
+  .theme-light .header-icon-btn:hover { background-color: #E3E6EC; color: #181A1F; }
+  .theme-light .header-icon-btn.checked { background-color: rgba(26, 115, 232, 0.12); color: #1258B8; }
+
+  /* Collapsible search entry */
+  .search-wrap {
+    margin: 0 14px 8px;
+    display: none;
+    position: relative;
+  }
+  .search-wrap.open { display: block; }
+  .mintclip-search {
+    width: 100%;
+    outline: none;
+    font: inherit;
+    padding-left: 30px !important;
+  }
+  .search-wrap .search-prefix-ic {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    opacity: 0.65;
+  }
+  .theme-dark .mintclip-search {
+    background-color: #121315;
+    background-image: linear-gradient(to bottom, #0f1012, #141517);
+    color: #ececf0;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 10px;
+    padding: 6px 11px;
+    min-height: 30px;
+    font-size: 13px;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.03);
+    transition: border-color 200ms var(--ease);
+  }
+  .theme-dark .mintclip-search:focus { border-color: rgba(76, 141, 255, 0.50); }
+  .theme-light .mintclip-search {
+    background: #FFFFFF;
+    color: #181A1F;
+    border: 1px solid #D4D7DF;
+    border-radius: 8px;
+    padding: 4px 9px;
+    min-height: 28px;
+    font-size: 12.5px;
+  }
+  .theme-light .mintclip-search:focus { border-color: #1A73E8; }
+
+  /* Filter strip: All | Pinned | Phone | Images */
+  .filter-strip {
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+  }
+  .filter-strip.hidden { display: none; }
+  .theme-dark .filter-strip {
+    padding: 0 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    background: transparent;
+  }
+  .theme-light .filter-strip { padding: 0; }
+
+  .filter-chip {
+    flex: 1;
+    border: none;
+    background: transparent;
+    border-radius: 0;
+  }
+  .theme-dark .filter-chip {
+    padding: 12px 0 13px;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.13px;
+    color: #8a8c95;
+    transition: color 250ms var(--ease), box-shadow 250ms var(--ease);
+  }
+  .theme-dark .filter-chip:hover { color: #ececf0; }
+  .theme-dark .filter-chip.checked {
+    background-image: linear-gradient(to right, transparent, #4c8dff 28%, #8ab4ff 50%, #4c8dff 72%, transparent);
+    background-color: transparent;
+    background-size: 48% 2px;
+    background-position: 50% 100%;
+    background-repeat: no-repeat;
+    color: #ececf0;
+    box-shadow: 0 2px 10px -4px rgba(76, 141, 255, 0.5);
+  }
+  .theme-light .filter-chip {
+    border-bottom: 2px solid transparent;
+    padding: 4px 6px 5px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: #646A78;
+  }
+  .theme-light .filter-chip:hover { color: #181A1F; }
+  .theme-light .filter-chip.checked {
+    border-bottom-color: #1A73E8;
+    color: #1258B8;
+    font-weight: 600;
+  }
+
+  /* Settings header */
+  .mintclip-settings-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .theme-dark .mintclip-settings-header {
+    padding: 12px 14px 10px;
+    background: transparent;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .theme-light .mintclip-settings-header {
+    padding: 9px 13px;
+    background: #EFEFF2;
+    border-bottom: 1px solid #E5E7EC;
+    border-top-left-radius: 11px;
+    border-top-right-radius: 11px;
+  }
+  .mintclip-title { font-weight: 600; }
+  .theme-dark .mintclip-title { color: #ececf0; font-size: 15px; }
+  .theme-light .mintclip-title { color: #181A1F; font-size: 16px; font-weight: 700; }
+  .btn-back { width: 32px; height: 32px; border: none; background: transparent; border-radius: 10px; }
+  .theme-dark .btn-back { color: #8a8c95; }
+  .theme-dark .btn-back:hover { background: rgba(255,255,255,0.06); color: #ececf0; }
+  .theme-light .btn-back { color: #4A505C; border-radius: 8px; }
+  .theme-light .btn-back:hover { background: #E3E6EC; color: #181A1F; }
+
+  /* Pause banner */
+  .pause-banner {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 14px;
+    flex-shrink: 0;
+  }
+  .pause-banner.open { display: flex; }
+  .theme-dark .pause-banner { background: #2a2417; color: #fcd34d; border-bottom: 1px solid #4a3e20; font-size: 11.5px; font-weight: 500; }
+  .theme-dark .pause-banner button { color: #fcd34d; background: none; border: none; font-weight: 600; text-decoration: underline; }
+  .theme-light .pause-banner { background: #FEF7E0; color: #9A6700; border-bottom: 1px solid #FDE293; font-size: 11px; font-weight: 600; }
+  .theme-light .pause-banner button { color: #9A6700; background: none; border: none; font-weight: 700; text-decoration: underline; }
+
+  /* Main scroll area */
+  .stack-scroll {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    background: transparent;
+  }
+  .theme-light .stack-scroll { background: #F5F6F8; }
+
+  /* Thin scrollbar matching DARK_CSS / LIGHT_CSS */
+  .stack-scroll::-webkit-scrollbar { width: 7px; }
+  .stack-scroll::-webkit-scrollbar-track { background: transparent; }
+  .theme-dark .stack-scroll::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, 0.13);
+    border-radius: 99px;
+    border: 1px solid transparent;
+    background-clip: padding-box;
+  }
+  .theme-dark .stack-scroll::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.22); }
+  .theme-light .stack-scroll::-webkit-scrollbar-thumb {
+    background-color: rgba(100, 106, 120, 0.35);
+    border-radius: 99px;
+    border: 1px solid transparent;
+    background-clip: padding-box;
+  }
+
+  .mintclip-list { display: flex; flex-direction: column; }
+  .theme-dark .mintclip-list { background: transparent; padding: 12px 12px 2px; }
+  .theme-light .mintclip-list { background: #F5F6F8; padding: 6px 6px 10px; }
+
+  .group-header {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .theme-dark .group-header { padding: 4px 4px 6px; }
+  .theme-light .group-header { padding: 6px 6px 3px; }
+  .group-header-label { letter-spacing: 0.7px; }
+  .theme-dark .group-header-label { color: #8a8c95; font-size: 10.5px; font-weight: 600; }
+  .theme-light .group-header-label { color: #646A78; font-size: 10px; font-weight: 700; }
+  .sep { height: 1px; width: 100%; }
+  .theme-dark .sep { background: rgba(255, 255, 255, 0.06); }
+  .theme-light .sep { background: #E5E7EC; }
+
+  /* Clip cards */
+  .mintclip-row {
+    position: relative;
+    cursor: pointer;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .theme-dark .mintclip-row {
+    background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.02));
+    background-color: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 15px;
+    margin: 0 0 10px 0;
+    padding: 9px;
+    min-height: 56px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 1px 2px rgba(0, 0, 0, 0.25);
+    transition: background-color 250ms var(--ease), border-color 250ms var(--ease), box-shadow 300ms var(--ease);
+  }
+  .theme-dark .mintclip-row:hover {
+    background-image: none;
+    background-color: rgba(255, 255, 255, 0.055);
+    border-color: rgba(255, 255, 255, 0.13);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 12px 24px -14px rgba(0, 0, 0, 0.75);
+  }
+  .theme-dark .mintclip-row.pinned {
+    background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.05), rgba(76, 141, 255, 0.03));
+    border: 1px solid rgba(76, 141, 255, 0.26);
+  }
+  .theme-dark .mintclip-row.selected,
+  .theme-dark .mintclip-row.selected:hover {
+    background-image:
+      linear-gradient(to bottom, #8ab4ff, #4c8dff),
+      linear-gradient(to bottom, rgba(76, 141, 255, 0.16), rgba(76, 141, 255, 0.07));
+    background-position: 0 50%, 0 0;
+    background-size: 3px 60%, auto;
+    background-repeat: no-repeat, no-repeat;
+    background-color: rgba(76, 141, 255, 0.14);
+    border: 1px solid rgba(76, 141, 255, 0.50);
+    color: #ececf0;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 0 0 1px rgba(76, 141, 255, 0.14),
+      0 0 10px rgba(76, 141, 255, 0.35),
+      0 18px 36px -18px rgba(76, 141, 255, 0.55);
+  }
+
+  .theme-light .mintclip-row {
+    background: #FFFFFF;
+    border: 1px solid #E2E4E9;
+    border-radius: 9px;
+    margin: 2px 0;
+    padding: 7px 10px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+  .theme-light .mintclip-row:hover { background: #FAFBFD; border-color: #C8CDD6; }
+  .theme-light .mintclip-row.pinned {
+    background: rgba(26, 115, 232, 0.05);
+    border-color: rgba(26, 115, 232, 0.45);
+    border-left-width: 3px;
+    border-left-color: #1A73E8;
+  }
+  .theme-light .mintclip-row.selected {
+    background: rgba(26, 115, 232, 0.12);
+    border-color: rgba(26, 115, 232, 0.45);
+    border-left-width: 3px;
+    border-left-color: #1A73E8;
+    color: #181A1F;
+  }
+
+  .row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .row-top { display: flex; align-items: flex-start; gap: 10px; width: 100%; }
+  .clip-content { flex: 1; min-width: 0; }
+  .clip-text {
+    line-height: 1.38;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+  .theme-dark .clip-text { font-size: 13px; color: #ececf0; }
+  .theme-light .clip-text { font-size: 12.5px; color: #181A1F; }
+
+  .hex-row { display: flex; align-items: center; gap: 9px; }
+  .swatch {
+    width: 22px; height: 22px;
+    border-radius: 5.5px;
+    border: 1px solid rgba(128,128,128,0.42);
+    flex-shrink: 0;
+  }
+  .hex-code { font-family: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 13px; font-weight: 600; }
+  .theme-dark .hex-code { color: #ececf0; }
+  .theme-light .hex-code { color: #181A1F; }
+
+  .quick-num {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px; height: 22px;
+    padding: 0 5px;
+    border-radius: 6px;
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+  body.alt-held .quick-num { display: inline-flex; }
+  .theme-dark .quick-num { background: #121315; color: #ececf0; border: 1px solid rgba(255, 255, 255, 0.13); font-weight: 600; }
+  .theme-light .quick-num { background: #EFEFF2; color: #181A1F; border: 1px solid #CFD4DE; font-weight: 700; }
+
+  /* Thumbnail matching Cairo DrawingArea (11px clip, top 28% white gloss, 1px inner ring; NO outer shadow on dark mode matching current GTK3 build!) */
+  .clip-thumb-box {
+    position: relative;
+    display: inline-block;
+    border-radius: 11px;
+    overflow: hidden;
+    line-height: 0;
+  }
+  .clip-thumb-box::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(to bottom, rgba(255, 255, 255, 0.08), transparent 28%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+  }
+  .clip-thumb-box svg { display: block; }
+
+  /* Meta badges */
+  .meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .badge { border-radius: 99px; padding: 1px 7px; font-size: 10px; line-height: 1.4; }
+  .theme-dark .badge-pin, .theme-dark .badge-phone { background: rgba(76, 141, 255, 0.14); color: #8ab4ff; font-weight: 600; }
+  .theme-dark .badge-muted { background: rgba(255, 255, 255, 0.055); color: #8a8c95; font-weight: 600; }
+  .theme-dark .badge-tag { background: rgba(52, 211, 153, 0.16); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.34); font-weight: 600; }
+  .theme-light .badge-pin, .theme-light .badge-phone { background: rgba(26, 115, 232, 0.12); color: #1258B8; font-weight: 700; }
+  .theme-light .badge-muted { background: #EFEFF2; color: #646A78; font-weight: 700; }
+  .theme-light .badge-tag { background: #E6F4EA; color: #137333; border: 1px solid #CEEAD6; font-weight: 700; }
+
+  /* Floating hover toolbar (matching 10px top / 15px right inset on image cards, pack_end on text cards) */
+  .float-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    opacity: 0;
+    pointer-events: none;
+    flex-shrink: 0;
+  }
+  .mintclip-row.img-row .float-actions {
+    position: absolute;
+    top: 10px;
+    right: 15px;
+  }
+  .mintclip-row.text-row .float-actions {
+    margin-top: 1px;
+    margin-right: 6px;
+  }
+  .mintclip-row:hover .float-actions,
+  .mintclip-row.selected .float-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .theme-dark .float-actions {
+    background-image: linear-gradient(to bottom, rgba(42, 43, 48, 0.96), rgba(30, 31, 35, 0.96));
+    background-color: rgba(33, 34, 38, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-radius: 13px;
+    padding: 4px;
+    box-shadow: 0 14px 28px -10px rgba(0, 0, 0, 0.8), 0 0 0 0.5px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+  .theme-light .float-actions {
+    background: #FFFFFF;
+    border: 1px solid #E2E4E9;
+    border-radius: 8px;
+    padding: 2px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+  }
+  .float-actions button {
+    border: none;
+    background: transparent;
+    padding: 0;
+  }
+  .theme-dark .float-actions button {
+    border-radius: 8px;
+    width: 34px;
+    height: 34px;
+    color: #8a8c95;
+    transition: background-color 150ms var(--ease);
+  }
+  .theme-dark .float-actions button:hover { background-color: rgba(255, 255, 255, 0.055); color: #ececf0; }
+  .theme-dark .float-actions button.star-btn.action-pinned { color: #f5c451; }
+  .theme-dark .float-actions button.action-delete:hover { background-color: rgba(255, 92, 92, 0.15); color: #ff7070; }
+
+  .theme-light .float-actions button {
+    border-radius: 6px;
+    width: 28px;
+    height: 28px;
+    color: #4A505C;
+  }
+  .theme-light .float-actions button:hover { background-color: #E3E6EC; color: #181A1F; }
+  .theme-light .float-actions button.star-btn.action-pinned { color: #1A73E8; }
+  .theme-light .float-actions button.action-delete:hover { background-color: #FCE8E6; color: #D93025; }
+
+  /* Emoji & Symbols picker */
+  .picker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+    gap: 6px;
+    padding: 12px;
+  }
+  .theme-light .picker-grid { padding: 8px 6px 10px; }
+  .picker-tile {
+    height: 40px;
+    border-radius: 10px;
+    font-size: 20px;
+  }
+  .picker-tile.symbol { font-size: 18px; }
+  .theme-dark .picker-tile { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); color: #ececf0; }
+  .theme-dark .picker-tile:hover { background: rgba(76,141,255,0.14); border-color: rgba(76,141,255,0.50); }
+  .theme-light .picker-tile { background: #FFFFFF; border: 1px solid #E2E4E9; border-radius: 8px; color: #181A1F; }
+  .theme-light .picker-tile:hover { background: rgba(26,115,232,0.12); border-color: rgba(26,115,232,0.45); }
+
+  /* Settings page */
+  .settings-box {
+    padding: 8px 6px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .section-label { padding: 12px 14px 4px; letter-spacing: 0.6px; font-size: 11px; }
+  .theme-dark .section-label { color: #8a8c95; font-weight: 600; }
+  .theme-light .section-label { color: #646A78; font-weight: 700; }
+
+  .settings-card { padding: 2px 0; }
+  .theme-dark .settings-card { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 13px; }
+  .theme-light .settings-card { background: #FFFFFF; border: 1px solid #E2E4E9; border-radius: 10px; }
+
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 13px;
+  }
+  .setting-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .setting-title { font-size: 13px; }
+  .theme-dark .setting-title { color: #ececf0; font-weight: 500; }
+  .theme-light .setting-title { color: #181A1F; font-weight: 600; }
+  .setting-desc { line-height: 1.35; }
+  .theme-dark .setting-desc { color: #8a8c95; font-size: 11.5px; }
+  .theme-light .setting-desc { color: #646A78; font-size: 11px; }
+  .field-label { font-size: 11px; font-weight: 600; }
+  .theme-dark .field-label { color: #8a8c95; }
+  .theme-light .field-label { color: #646A78; }
+
+  .mintclip-select, .mintclip-input {
+    font: inherit;
+    font-size: 12px;
+    padding: 4px 9px;
+    border-radius: 8px;
+    outline: none;
+  }
+  .theme-dark .mintclip-select, .theme-dark .mintclip-input {
+    background: #121315;
+    color: #ececf0;
+    border: 1px solid rgba(255,255,255,0.07);
+  }
+  .theme-light .mintclip-select, .theme-light .mintclip-input {
+    background: #FFFFFF;
+    color: #181A1F;
+    border: 1px solid #D4D7DF;
+  }
+  .theme-dark .mintclip-input:focus { border-color: rgba(76,141,255,0.5); }
+  .theme-light .mintclip-input:focus { border-color: #1A73E8; }
+
+  .gtk-switch {
+    width: 38px; height: 20px;
+    border-radius: 99px;
+    border: none;
+    position: relative;
+    flex-shrink: 0;
+    transition: background-color 180ms var(--ease);
+  }
+  .theme-dark .gtk-switch { background: rgba(255,255,255,0.14); }
+  .theme-dark .gtk-switch.on { background: #4c8dff; }
+  .theme-light .gtk-switch { background: #CBD0DA; }
+  .theme-light .gtk-switch.on { background: #1A73E8; }
+  .gtk-switch::after {
+    content: "";
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 16px; height: 16px;
+    border-radius: 99px;
+    background: #ececf0;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.35);
+    transition: transform 180ms var(--ease);
+  }
+  .theme-light .gtk-switch::after { background: #FFFFFF; }
+  .gtk-switch.on::after { transform: translateX(18px); }
+
+  .secondary-btn {
+    border-radius: 9px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    background: transparent;
+  }
+  .theme-dark .secondary-btn { border: 1px solid rgba(255,255,255,0.13); color: #ececf0; }
+  .theme-dark .secondary-btn:hover { background: rgba(255,255,255,0.055); }
+  .theme-light .secondary-btn { border: 1px solid #D4D7DF; color: #181A1F; border-radius: 8px; }
+  .theme-light .secondary-btn:hover { background: #E3E6EC; }
+
+  .suggested-action {
+    border-radius: 9px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    border: none;
+    color: #fff;
+  }
+  .theme-dark .suggested-action { background: #4c8dff; }
+  .theme-dark .suggested-action:hover { background: #3b7be8; }
+  .theme-light .suggested-action { background: #1A73E8; }
+  .theme-light .suggested-action:hover { background: #155FC2; }
+
+  .shortcut-cmd {
+    font-family: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 8px;
+    flex: 1;
+  }
+  .theme-dark .shortcut-cmd { color: #ececf0; background: #121315; border: 1px solid rgba(255,255,255,0.07); }
+  .theme-light .shortcut-cmd { color: #181A1F; background: #EFEFF2; border: 1px solid #D4D7DF; }
+
+  .phone-form { display: flex; flex-direction: column; gap: 8px; padding: 12px 13px; }
+  .pair-row { display: flex; gap: 8px; }
+
+  /* Footer status bar */
+  @keyframes dot-pulse {
+    0%   { box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16), 0 0 10px #34d399; }
+    50%  { box-shadow: 0 0 0 5px rgba(52, 211, 153, 0.05), 0 0 14px #34d399; }
+    100% { box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16), 0 0 10px #34d399; }
+  }
+  .status-bar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .theme-dark .status-bar {
+    min-height: 48px;
+    padding: 0 10px 0 16px;
+    background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.015), rgba(0, 0, 0, 0.22));
+    background-color: rgba(0, 0, 0, 0.18);
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    border-bottom-left-radius: 19px;
+    border-bottom-right-radius: 19px;
+    font-size: 11.5px;
+    letter-spacing: 0.115px;
+    color: #8a8c95;
+  }
+  .theme-light .status-bar {
+    padding: 5px 12px;
+    min-height: 36px;
+    background: #EFEFF2;
+    border-top: 1px solid #E5E7EC;
+    border-bottom-left-radius: 11px;
+    border-bottom-right-radius: 11px;
+    font-size: 11px;
+    color: #646A78;
+  }
+
+  .status-dot { width: 7px; height: 7px; border-radius: 99px; flex-shrink: 0; margin-right: 2px; }
+  .theme-dark .dot-idle { background-color: #8a8c95; }
+  .theme-dark .dot-paired {
+    background-color: #34d399;
+    box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16), 0 0 10px #34d399;
+    animation: dot-pulse 2.6s ease-in-out infinite;
+  }
+  .theme-dark .dot-error { background-color: #ff7070; }
+  .theme-light .dot-idle { background-color: #8C92A0; }
+  .theme-light .dot-paired { background-color: #1E8E3E; }
+  .theme-light .dot-error { background-color: #D93025; }
+
+  .footer-icon-btn { border: none; background: transparent; padding: 0; }
+  .theme-dark .footer-icon-btn {
+    border-radius: 10px;
+    width: 32px;
+    height: 32px;
+    color: #8a8c95;
+    transition: background-color 200ms var(--ease), border-color 200ms var(--ease);
+  }
+  .theme-dark .footer-icon-btn:hover { background-color: rgba(255, 255, 255, 0.06); color: #ececf0; }
+  .theme-light .footer-icon-btn {
+    border-radius: 8px;
+    width: 28px;
+    height: 28px;
+    color: #4A505C;
+  }
+  .theme-light .footer-icon-btn:hover { background-color: #E3E6EC; color: #181A1F; }
+
+  /* Context menu (More / Tag) */
+  .ctx-menu {
+    position: fixed;
+    min-width: 170px;
+    padding: 4px;
+    border-radius: 10px;
+    z-index: 80;
+    display: none;
+    flex-direction: column;
+    box-shadow: 0 12px 28px -8px rgba(0,0,0,0.65);
+  }
+  .ctx-menu.open { display: flex; }
+  .ctx-menu.dark { background: #1e1f23; border: 1px solid rgba(255,255,255,0.13); }
+  .ctx-menu.light { background: #FFFFFF; border: 1px solid #D4D7DF; }
+  .ctx-menu button {
+    border: none;
+    background: transparent;
+    text-align: left;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .ctx-menu.dark button { color: #ececf0; }
+  .ctx-menu.dark button:hover { background: rgba(76,141,255,0.14); }
+  .ctx-menu.light button { color: #181A1F; }
+  .ctx-menu.light button:hover { background: rgba(26,115,232,0.12); }
+
+  /* Tag dialog */
+  .modal-bg {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.45);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 90;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: min(310px, calc(100vw - 24px));
+    border-radius: 13px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: 0 24px 60px -12px rgba(0,0,0,0.75);
+  }
+  .modal.dark { background: #1d1e21; color: #ececf0; border: 1px solid rgba(255,255,255,0.12); }
+  .modal.light { background: #F5F6F8; color: #181A1F; border: 1px solid #D4D7DF; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+  .empty-state {
+    padding: 40px 20px;
+    text-align: center;
+    font-size: 12.5px;
+  }
+  .theme-dark .empty-state { color: #8a8c95; }
+  .theme-light .empty-state { color: #646A78; }
+
+  /* Compact outer chrome on phone screens (does NOT alter inner Linclip proportions) */
+  @media (max-width: 520px) {
+    body { padding: 8px 8px 40px; gap: 10px; }
+    body.bg-desk { padding-bottom: 12px; }
+    .preview-bar { padding: 5px 7px; gap: 4px; border-radius: 10px; width: 100%; }
+    .preview-badge { border-right: none; padding-right: 4px; margin-right: 0; font-size: 11px; }
+    .preview-bar button, .preview-bar select { padding: 3px 7px; font-size: 10.5px; border-radius: 6px; }
+    .preview-note { font-size: 10px; }
+    .mint-panel { height: 28px; font-size: 10.5px; padding: 0 10px; }
+    .mint-panel-right { font-size: 10px; }
+  }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body class="bg-mint">
+  <div class="bg-pattern"></div>
+
+  <!-- Preview controls (outside the Linclip window) -->
+  <div class="preview-bar" id="preview-bar" role="toolbar" aria-label="Preview controls">
+    <span class="preview-badge"><img src="/icon.png" alt="">Linclip v0.6.14</span>
+    <button id="ctl-theme" class="active">Night (DARK_CSS)</button>
+    <button id="ctl-bg" class="active">Mint Wallpaper</button>
+    <button id="ctl-backdrop">Unfocused (:backdrop)</button>
+    <button id="ctl-alt">Hold Alt (1–9)</button>
+    <select id="ctl-phone" aria-label="Phone status">
+      <option value="paired">Phone: Paired</option>
+      <option value="idle">Phone: Not connected</option>
+      <option value="error">Phone: Error</option>
+    </select>
+    <select id="ctl-scale" aria-label="Preview scale">
+      <option value="auto">Size: Fit</option>
+      <option value="1">Size: 100%</option>
+      <option value="0.9">Size: 90%</option>
+      <option value="0.8">Size: 80%</option>
+    </select>
+  </div>
+
+  <!-- Exact Linclip Window (auto-scaled via .win-stage on small screens) -->
+  <div class="win-wrap" id="win-wrap">
+    <div class="win-stage" id="win-stage">
+      <div class="mintclip-popup theme-dark" id="win">
+      <!-- History Header -->
+      <div class="mintclip-header" id="header-history">
+        <div class="top-bar">
+          <div class="filter-track" id="mode-track">
+            <button class="filter-tab checked" data-mode="clips">Clips</button>
+            <button class="filter-tab" data-mode="emoji">Emoji</button>
+            <button class="filter-tab" data-mode="symbols">Symbols</button>
+          </div>
+          <button class="header-icon-btn" id="btn-search" title="Search (Ctrl+F)"></button>
+          <span class="spacer"></span>
+          <!-- Exact left-to-right order from src/ui.rs: pin, pause, clear, settings -->
+          <button class="header-icon-btn" id="btn-pin-win" title="Keep window open when clicking outside"></button>
+          <button class="header-icon-btn" id="btn-pause" title="Pause capture"></button>
+          <button class="header-icon-btn" id="btn-clear" title="Clear all unpinned clips"></button>
+          <button class="header-icon-btn" id="btn-settings" title="Settings"></button>
+        </div>
+
+        <div class="search-wrap" id="search-wrap">
+          <span class="search-prefix-ic" id="search-prefix-ic"></span>
+          <input class="mintclip-search" id="search-input" type="text" placeholder="Search clips or tags…  Enter to paste">
+        </div>
+
+        <div class="filter-strip" id="filter-strip">
+          <button class="filter-chip checked" data-filter="all">All</button>
+          <button class="filter-chip" data-filter="pinned">Pinned</button>
+          <button class="filter-chip" data-filter="phone">Phone</button>
+          <button class="filter-chip" data-filter="images">Images</button>
+        </div>
+      </div>
+
+      <!-- Settings Header -->
+      <div class="mintclip-settings-header hidden" id="header-settings">
+        <button class="btn-back" id="btn-back" title="Back to Clipboard"></button>
+        <span class="mintclip-title">Settings</span>
+      </div>
+
+      <!-- Pause Banner -->
+      <div class="pause-banner" id="pause-banner">
+        <span>Clipboard capture is paused</span>
+        <button id="btn-resume-banner">Resume</button>
+      </div>
+
+      <!-- Scroll Content -->
+      <div class="stack-scroll" id="scroll-area">
+        <div id="view-clips" class="mintclip-list"></div>
+        <div id="view-emoji" class="picker-grid hidden"></div>
+        <div id="view-symbols" class="picker-grid hidden"></div>
+        <div id="view-settings" class="settings-box hidden"></div>
+      </div>
+
+      <!-- Footer Status Bar -->
+      <div class="status-bar">
+        <span id="status-lbl">6 clips</span>
+        <span id="alt-hint">· Alt+1–9</span>
+        <span class="spacer"></span>
+        <span class="status-dot dot-paired" id="status-dot"></span>
+        <span id="gboard-lbl">Phone: Paired</span>
+        <button class="footer-icon-btn" id="btn-quit" title="Quit Linclip completely"></button>
+      </div>
+    </div>
+    </div>
+  </div>
+
+  <div class="preview-note" id="preview-note">
+    HTML/CSS mirror of <code>src/theme.rs</code>, <code>src/icons.rs</code>, <code>src/ui.rs</code> · Tap/click card for toolbar, right-click or long-press ★ to tag
+  </div>
+
+  <div class="mint-panel">
+    <div class="mint-panel-left">◉ Menu &nbsp;·&nbsp; Linclip Preview Desktop</div>
+    <div class="mint-panel-right">Wi-Fi &nbsp;·&nbsp; 100% &nbsp;·&nbsp; 01:15</div>
+  </div>
+
+  <div class="ctx-menu dark" id="ctx-menu"></div>
+
+  <div class="modal-bg" id="tag-modal">
+    <div class="modal dark" id="tag-modal-card">
+      <div class="setting-title" id="tag-modal-title">Add tag</div>
+      <div class="setting-desc">Short label shown beside this clip and searchable from the search bar.</div>
+      <input class="mintclip-input" id="tag-modal-input" type="text" placeholder="e.g. work, api-key, invoice">
+      <div class="modal-actions">
+        <button class="secondary-btn" id="tag-cancel">Cancel</button>
+        <button class="suggested-action" id="tag-save">Save tag</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="preview-toast" id="toast"></div>
+
+<script>
+// Exact 12 Lucide SVG paths copied verbatim from src/icons.rs (ISC License)
+const ICONS = {
+  search:    { body: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>' },
+  pin:       { body: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>' },
+  pause:     { body: '<rect x="6.5" y="4.5" width="3.5" height="15" rx="1"/><rect x="14" y="4.5" width="3.5" height="15" rx="1"/>' },
+  play:      { body: '<polygon points="6 3 20 12 6 21 6 3"/>' },
+  clear:     { body: '<path d="M20 5H9l-7 7 7 7h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Z"/><path d="m18 9-6 6"/><path d="m12 9 6 6"/>' },
+  settings:  { body: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>' },
+  star:      { body: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>' },
+  starFill:  { filled: true, body: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>' },
+  phone:     { body: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>' },
+  trash:     { body: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>' },
+  power:     { body: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>' },
+  arrowLeft: { body: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>' },
+  ellipsis:  { body: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>' },
+};
+function svgIcon(name, size = 18) {
+  const ic = ICONS[name];
+  return `<svg class="ic${ic.filled ? ' filled' : ''}" width="${size}" height="${size}" viewBox="0 0 24 24">${ic.body}</svg>`;
+}
+
+// Placeholder screenshot SVGs simulating real captured PC screenshots
+const SHOT_WIDE = `<svg width="210" height="118" viewBox="0 0 210 118">
+  <defs><linearGradient id="sw1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b2f35"/><stop offset="1" stop-color="#0b0c0f"/></linearGradient></defs>
+  <rect width="210" height="118" fill="url(#sw1)"/>
+  <path d="M0 30 210 96M0 54 210 118M30 0 210 80M80 0 210 62M120 0 210 40" stroke="rgba(255,255,255,.06)" fill="none"/>
+  <g fill="#6ea8d8"><rect x="7" y="8" width="8" height="6" rx="1"/><rect x="7" y="24" width="8" height="6" rx="1"/><rect x="7" y="40" width="8" height="6" rx="1"/></g>
+  <g fill="#dfe4ea"><rect x="8" y="56" width="6" height="8" rx="1"/><rect x="8" y="72" width="6" height="8" rx="1"/></g>
+  <circle cx="50" cy="66" r="14" fill="none" stroke="#e9f6ee" stroke-width="5"/>
+  <path d="M44 66l5 5 8-9" stroke="#e9f6ee" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="112" y="22" font-size="11" fill="#fff" font-family="sans-serif">11:22:57</text>
+  <text x="118" y="32" font-size="5" fill="#aab" font-family="sans-serif" letter-spacing="1">SUNDAY</text>
+  <g fill="rgba(255,255,255,.14)"><rect x="106" y="54" width="22" height="28" rx="3"/><rect x="131" y="54" width="22" height="28" rx="3"/><rect x="156" y="54" width="22" height="28" rx="3"/><rect x="181" y="54" width="22" height="28" rx="3"/></g>
+  <rect y="104" width="210" height="14" fill="#13151a"/>
+  <g fill="#8a93a0"><rect x="6" y="108" width="6" height="6" rx="3"/><rect x="88" y="108" width="6" height="6" rx="1"/><rect x="98" y="108" width="6" height="6" rx="1" fill="#e05a5a"/><rect x="108" y="108" width="6" height="6" rx="1" fill="#e0a65a"/></g>
+</svg>`;
+
+const SHOT_PORTRAIT = `<svg width="54" height="118" viewBox="0 0 54 118">
+  <defs><linearGradient id="sp1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b3f47"/><stop offset="1" stop-color="#0d0e11"/></linearGradient></defs>
+  <rect width="54" height="118" fill="url(#sp1)"/>
+  <rect x="6" y="22" width="30" height="60" rx="3" fill="#1d2a3c"/>
+  <rect x="9" y="28" width="24" height="8" rx="1.5" fill="#3d6fb0"/><rect x="9" y="40" width="24" height="8" rx="1.5" fill="#2e4f7e"/>
+  <rect x="9" y="52" width="24" height="8" rx="1.5" fill="#3d6fb0"/><rect x="9" y="64" width="24" height="8" rx="1.5" fill="#2e4f7e"/>
+  <ellipse cx="38" cy="58" rx="9" ry="30" fill="none" stroke="#e5383b" stroke-width="1.6" transform="rotate(8 38 58)"/>
+</svg>`;
+
+// Representative subsets copied verbatim from src/picker.rs
+const EMOJIS = [
+  ['😀','grinning face smile'],['😁','beaming grin'],['😂','joy laugh tears'],['🤣','rofl laugh'],
+  ['😊','blush smile warm'],['😇','innocent angel'],['🙂','slightly smiling'],['😉','wink playful'],
+  ['😍','heart eyes love'],['🥰','smiling hearts'],['😎','cool sunglasses'],['🤩','star struck'],
+  ['🥳','party celebrate'],['🤔','thinking hmm'],['🤫','shush secret'],['😴','sleeping tired'],
+  ['😅','sweat smile'],['😭','crying sob'],['🤯','mind blown'],['🥺','pleading please'],
+  ['🫡','salute respect'],['👍','thumbs up ok'],['👎','thumbs down'],['👏','clap applause'],
+  ['🙌','raised hands'],['🙏','pray thanks'],['🤝','handshake deal'],['👌','ok perfect'],
+  ['✌️','victory peace'],['👋','wave hello'],['💪','muscle strong'],['👀','eyes look'],
+  ['❤️','red heart love'],['💙','blue heart'],['💚','green heart'],['💯','hundred score'],
+  ['✅','check mark done'],['❌','cross wrong'],['⚠️','warning alert'],['🔥','fire hot'],
+  ['✨','sparkles magic'],['⭐','star favorite'],['🎉','party confetti'],['🚀','rocket launch'],
+  ['💡','lightbulb idea'],['⚡','lightning fast'],['🎯','target focus'],['📌','pushpin pin'],
+  ['📋','clipboard copy'],['📝','memo note'],['🔍','search find'],['🔒','lock secure'],
+  ['🔑','key password'],['⚙️','gear settings'],['🛠️','tools build'],['💻','laptop code'],
+  ['📱','phone mobile'],['🌐','globe web'],['📦','package deb'],['☕','coffee drink'],
+];
+
+const SYMBOLS = [
+  ['→','right arrow'],['←','left arrow'],['↑','up arrow'],['↓','down arrow'],
+  ['↔','left right arrow'],['↕','up down arrow'],['↗','north east arrow'],['⇒','double right arrow'],
+  ['⇔','iff equivalent'],['↩','return arrow'],['↻','refresh reload'],['$','dollar usd'],
+  ['€','euro eur'],['£','pound gbp'],['¥','yen jpy'],['₹','rupee inr'],
+  ['৳','taka bdt'],['₿','bitcoin btc'],['±','plus minus'],['×','multiply times'],
+  ['÷','divide'],['≠','not equal'],['≈','approx equal'],['≤','less equal'],
+  ['≥','greater equal'],['∞','infinity'],['√','square root'],['∑','sum sigma'],
+  ['π','pi math'],['Ω','omega ohm'],['°','degree temp'],['½','one half'],
+  ['—','em dash'],['–','en dash'],['…','ellipsis'],['•','bullet dot'],
+  ['·','middle dot'],['“','left quote'],['”','right quote'],['©','copyright'],
+  ['®','registered'],['™','trademark'],['§','section'],['✓','check tick'],
+  ['✔','heavy check'],['✗','cross mark'],['★','filled star'],['☆','outline star'],
+  ['♥','heart suit'],['♪','music note'],['⌘','command key'],['⌥','option alt'],
+  ['⌃','control ctrl'],['⇧','shift key'],['⏎','enter return'],['⎋','escape esc'],
+];
+
+let state = {
+  theme: 'dark',
+  mode: 'clips',
+  filter: 'all',
+  selectedId: 1,
+  searchOpen: false,
+  searchQuery: '',
+  winPinned: false,
+  paused: false,
+  backdrop: false,
+  altHeld: false,
+  phoneStatus: 'paired',
+  mintBg: true,
+  scaleMode: 'auto',
+  clips: [
+    { id: 1, kind: 'image', pinned: true,  source: 'local', tag: 'desktop',  html: false, svg: SHOT_WIDE },
+    { id: 2, kind: 'text',  pinned: true,  source: 'phone', tag: 'release',  html: false, text: 'git tag -a v0.6.14 -m "Neutral dark visual restyle" && git push --tags' },
+    { id: 3, kind: 'image', pinned: false, source: 'local', tag: '',         html: false, svg: SHOT_PORTRAIT },
+    { id: 4, kind: 'text',  pinned: false, source: 'phone', tag: '',         html: false, text: 'Meeting moved to 3:30 PM — meet.google.com/lin-clip-sync' },
+    { id: 5, kind: 'text',  pinned: false, source: 'local', tag: 'accent',   html: false, color: '#4C8DFF', text: '#4C8DFF' },
+    { id: 6, kind: 'text',  pinned: false, source: 'local', tag: '',         html: true,  text: 'https://github.com/Rashedul0103/linclip/releases/latest\nChecksums and .deb installer included.' },
+  ],
+};
+
+let tagTargetId = null;
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1400);
+}
+
+// Inject static SVG icons
+document.getElementById('btn-search').innerHTML = svgIcon('search', 18);
+document.getElementById('search-prefix-ic').innerHTML = svgIcon('search', 14);
+document.getElementById('btn-pin-win').innerHTML = svgIcon('pin', 18);
+document.getElementById('btn-pause').innerHTML = svgIcon('pause', 18);
+document.getElementById('btn-clear').innerHTML = svgIcon('clear', 18);
+document.getElementById('btn-settings').innerHTML = svgIcon('settings', 18);
+document.getElementById('btn-back').innerHTML = svgIcon('arrowLeft', 18);
+document.getElementById('btn-quit').innerHTML = svgIcon('power', 16);
+
+function filteredClips() {
+  const q = state.searchQuery.trim().toLowerCase().replace(/^#/, '');
+  const list = state.clips.filter(c => {
+    if (state.filter === 'pinned' && !c.pinned) return false;
+    if (state.filter === 'phone' && c.source !== 'phone') return false;
+    if (state.filter === 'images' && c.kind !== 'image') return false;
+    if (!q) return true;
+    const text = (c.text || '').toLowerCase();
+    const tag = (c.tag || '').toLowerCase();
+    return text.includes(q) || tag.includes(q);
+  });
+  return [...list.filter(c => c.pinned), ...list.filter(c => !c.pinned)];
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function renderClips() {
+  const container = document.getElementById('view-clips');
+  const rows = filteredClips();
+  document.getElementById('status-lbl').textContent = `${rows.length} clip${rows.length === 1 ? '' : 's'}`;
+  if (!rows.length) {
+    container.innerHTML = `<div class="empty-state">No clips match this filter.</div>`;
+    return;
+  }
+  let html = '';
+  rows.forEach((r, idx) => {
+    if (idx === 0 && r.pinned && state.filter !== 'pinned') {
+      html += `<div class="group-header"><span class="group-header-label">PINNED</span></div>`;
+    } else if (!r.pinned && idx > 0 && rows[idx - 1].pinned) {
+      html += `<div class="group-header"><div class="sep"></div><span class="group-header-label">RECENT</span></div>`;
+    }
+    const cls = ['mintclip-row', r.kind === 'image' ? 'img-row' : 'text-row'];
+    if (r.pinned) cls.push('pinned');
+    if (r.id === state.selectedId) cls.push('selected');
+
+    const badges = [];
+    if (r.pinned) badges.push(`<span class="badge badge-pin">★ Pinned</span>`);
+    if (r.source === 'phone') badges.push(`<span class="badge badge-phone">Phone</span>`);
+    if (r.tag && r.tag.trim()) {
+      const label = r.tag.trim().startsWith('#') ? r.tag.trim() : `#${r.tag.trim()}`;
+      badges.push(`<span class="badge badge-tag">${escapeHtml(label)}</span>`);
+    }
+    if (r.color) badges.push(`<span class="badge badge-muted">Color</span>`);
+    if (r.html) badges.push(`<span class="badge badge-muted">HTML</span>`);
+
+    const qNum = idx < 9 ? `<span class="quick-num">${idx + 1}</span>` : '';
+    const starTip = r.pinned ? 'Unpin clip  ·  Right-click to edit tag' : 'Pin clip  ·  Right-click to add tag';
+    const toolbar = `
+      <div class="float-actions">
+        <button class="star-btn${r.pinned ? ' action-pinned' : ''}" data-act="star" data-id="${r.id}" title="${starTip}">${svgIcon(r.pinned ? 'starFill' : 'star', 18)}</button>
+        <button data-act="phone" data-id="${r.id}" title="${r.kind === 'image' ? 'Send image to phone' : 'Send to phone'}">${svgIcon('phone', 18)}</button>
+        ${r.html ? `<button data-act="more" data-id="${r.id}" title="More actions">${svgIcon('ellipsis', 18)}</button>` : ''}
+        <button class="action-delete" data-act="del" data-id="${r.id}" title="Delete clip">${svgIcon('trash', 18)}</button>
+      </div>`;
+
+    let inner = '';
+    if (r.kind === 'image') {
+      inner = `<div class="row-top">${qNum}<div class="row-body"><div class="clip-thumb-box">${r.svg}</div>${badges.length ? `<div class="meta-row">${badges.join('')}</div>` : ''}</div></div>${toolbar}`;
+    } else if (r.color) {
+      inner = `<div class="row-top">${qNum}<div class="row-body"><div class="hex-row"><span class="swatch" style="background:${r.color}"></span><span class="hex-code">${escapeHtml(r.text)}</span></div>${badges.length ? `<div class="meta-row">${badges.join('')}</div>` : ''}</div>${toolbar}</div>`;
+    } else {
+      inner = `<div class="row-top">${qNum}<div class="row-body"><div class="clip-text">${escapeHtml(r.text)}</div>${badges.length ? `<div class="meta-row">${badges.join('')}</div>` : ''}</div>${toolbar}</div>`;
+    }
+    html += `<div class="${cls.join(' ')}" data-id="${r.id}">${inner}</div>`;
+  });
+  container.innerHTML = html;
+
+  container.querySelectorAll('.mintclip-row').forEach(el => {
+    const id = Number(el.dataset.id);
+    el.addEventListener('click', e => {
+      if (e.target.closest('button')) return;
+      state.selectedId = id;
+      renderClips();
+    });
+  });
+
+  container.querySelectorAll('[data-act="star"]').forEach(btn => {
+    const id = Number(btn.dataset.id);
+    let suppressNextClick = false;
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
+      const c = state.clips.find(x => x.id === id);
+      if (c) { c.pinned = !c.pinned; renderClips(); }
+    });
+    const openTagMenu = (x, y) => {
+      const c = state.clips.find(x2 => x2.id === id);
+      if (!c) return;
+      const items = [{ label: c.tag ? 'Edit tag…' : 'Add tag…', onClick: () => openTagDialog(id) }];
+      if (c.tag) items.push({ label: 'Remove tag', onClick: () => { c.tag = ''; renderClips(); } });
+      openCtxMenu(x, y, items);
+    };
+    btn.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      openTagMenu(e.clientX, e.clientY);
+    });
+    // Touch long-press fallback on phones so star tagging can be tested without right-click
+    let lpTimer = null;
+    btn.addEventListener('touchstart', e => {
+      const t = e.touches[0];
+      suppressNextClick = false;
+      lpTimer = setTimeout(() => {
+        lpTimer = null;
+        suppressNextClick = true;
+        openTagMenu(t.clientX, t.clientY);
+      }, 450);
+    }, { passive: true });
+    ['touchend', 'touchmove', 'touchcancel'].forEach(ev => {
+      btn.addEventListener(ev, () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } }, { passive: true });
+    });
+  });
+
+  container.querySelectorAll('[data-act="phone"]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      showToast('Sent to phone (preview)');
+    });
+  });
+
+  container.querySelectorAll('[data-act="more"]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const rect = btn.getBoundingClientRect();
+      openCtxMenu(rect.right - 170, rect.bottom + 4, [
+        { label: 'Paste as plain text', onClick: () => showToast('Pasted as plain text (preview)') },
+        { label: 'Copy as plain text',  onClick: () => showToast('Copied as plain text (preview)') },
+      ]);
+    });
+  });
+
+  container.querySelectorAll('[data-act="del"]').forEach(btn => {
+    const id = Number(btn.dataset.id);
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      state.clips = state.clips.filter(x => x.id !== id);
+      renderClips();
+    });
+  });
+}
+
+function renderPicker(targetId, items, isSymbol) {
+  const el = document.getElementById(targetId);
+  const q = state.searchQuery.trim().toLowerCase();
+  const filtered = q ? items.filter(([g, n]) => g.includes(q) || n.includes(q)) : items;
+  if (!filtered.length) {
+    el.innerHTML = `<div class="empty-state" style="grid-column:1/-1">No matches</div>`;
+    return;
+  }
+  el.innerHTML = filtered.map(([g, n]) => `<button class="picker-tile${isSymbol ? ' symbol' : ''}" title="${escapeHtml(n)}">${g}</button>`).join('');
+  el.querySelectorAll('.picker-tile').forEach(b => {
+    b.addEventListener('click', () => showToast(`Copied ${b.textContent} (preview)`));
+  });
+}
+
+function renderSettings() {
+  const el = document.getElementById('view-settings');
+  el.innerHTML = `
+    <div class="section-label">APPEARANCE</div>
+    <div class="settings-card">
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-title">Theme</div>
+          <div class="setting-desc">Match system or pick Day / Night</div>
+        </div>
+        <select class="mintclip-select" id="set-theme">
+          <option value="system">System</option>
+          <option value="light"${state.theme === 'light' ? ' selected' : ''}>Day</option>
+          <option value="dark"${state.theme === 'dark' ? ' selected' : ''}>Night</option>
+        </select>
+      </div>
+      <div class="sep"></div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-title">Window position</div>
+          <div class="setting-desc">Center on screen or open near mouse cursor</div>
+        </div>
+        <select class="mintclip-select">
+          <option>Center of screen</option>
+          <option>Near mouse cursor</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="section-label">BEHAVIOR</div>
+    <div class="settings-card">
+      ${[
+        ['Start automatically on login', 'Run quietly in the background tray when you log in', true],
+        ['Click outside to close', 'Hide popup when clicking another window', true],
+        ['Keep running in background', 'Continue capturing after closing the window', true],
+        ['Auto-paste on select', 'Paste into the previous app (xdotool on X11, wtype on wlroots)', true],
+        ['Move pasted item to top', 'Keep off to preserve clip positions (like Windows 11)', false],
+        ['Capture images & screenshots', 'Save copied images to clip history', true],
+      ].map(([t, d, on], i) => `${i ? '<div class="sep"></div>' : ''}<div class="setting-row"><div class="setting-info"><div class="setting-title">${t}</div><div class="setting-desc">${d}</div></div><button class="gtk-switch${on ? ' on' : ''}" aria-label="${t}"></button></div>`).join('')}
+      <div class="sep"></div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-title">Max history items</div>
+          <div class="setting-desc">Unpinned clips to keep before pruning (10–5000)</div>
+        </div>
+        <input class="mintclip-input" type="number" value="200" style="width:76px;text-align:center">
+      </div>
+    </div>
+
+    <div class="section-label">PHONE CLIPBOARD (WI-FI SYNC)</div>
+    <div class="settings-card">
+      <div class="phone-form">
+        <div class="setting-desc">Enter the phone's Web Clipboard address and pair code. Keep both devices on the same Wi-Fi.</div>
+        <div class="field-label">Portal Address</div>
+        <input class="mintclip-input" type="text" placeholder="http://192.168.1.24:8080">
+        <button class="secondary-btn">Open official phone portal</button>
+        <div class="field-label">4-Digit Pairing Code</div>
+        <div class="pair-row">
+          <input class="mintclip-input" type="password" placeholder="••••" style="width:82px;text-align:center">
+          <button class="suggested-action" style="flex:1">Pair bridge</button>
+          <button class="secondary-btn">Disconnect</button>
+        </div>
+      </div>
+      <div class="sep"></div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-title">Auto-copy incoming phone clips</div>
+          <div class="setting-desc">Put incoming phone clips onto desktop clipboard</div>
+        </div>
+        <button class="gtk-switch on"></button>
+      </div>
+      <div class="sep"></div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-title">Auto-send new clips to phone</div>
+          <div class="setting-desc">Push desktop text and screenshot copies to phone automatically</div>
+        </div>
+        <button class="gtk-switch on"></button>
+      </div>
+      <div class="sep"></div>
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-title">Poll interval (ms)</div>
+          <div class="setting-desc">Check phone bridge for updates every N ms (400–60000)</div>
+        </div>
+        <input class="mintclip-input" type="number" value="1200" style="width:80px;text-align:center">
+      </div>
+    </div>
+
+    <div class="section-label">KEYBOARD SHORTCUT</div>
+    <div class="settings-card">
+      <div class="phone-form">
+        <div class="setting-desc">Bind this command in your desktop's Keyboard Shortcuts to toggle Linclip with Super+V or any key combo:</div>
+        <div class="pair-row" style="align-items:center">
+          <div class="shortcut-cmd">linclip</div>
+          <button class="secondary-btn" id="btn-copy-cmd">Copy command</button>
+        </div>
+        <div class="setting-desc">GNOME / Cinnamon / KDE / XFCE → Settings → Keyboard → Custom Shortcuts</div>
+      </div>
+    </div>
+
+    <div class="section-label">ABOUT</div>
+    <div class="settings-card">
+      <div class="setting-row"><span class="setting-title">App name</span><span class="setting-desc">Linclip</span></div>
+      <div class="sep"></div>
+      <div class="setting-row"><span class="setting-title">Version</span><span class="setting-desc">0.6.14</span></div>
+      <div class="sep"></div>
+      <div class="setting-row"><span class="setting-title">Release date</span><span class="setting-desc">2026-12-20</span></div>
+    </div>
+  `;
+  el.querySelectorAll('.gtk-switch').forEach(sw => sw.addEventListener('click', () => sw.classList.toggle('on')));
+  el.querySelector('#set-theme').addEventListener('change', e => {
+    if (e.target.value === 'light' || e.target.value === 'dark') setTheme(e.target.value);
+  });
+  el.querySelector('#btn-copy-cmd').addEventListener('click', () => showToast('Copied "linclip"'));
+}
+
+function syncUI() {
+  const win = document.getElementById('win');
+  win.classList.toggle('theme-dark', state.theme === 'dark');
+  win.classList.toggle('theme-light', state.theme === 'light');
+  win.classList.toggle('backdrop', state.backdrop);
+  document.body.classList.toggle('bg-mint', state.mintBg);
+  document.body.classList.toggle('bg-desk', !state.mintBg);
+  document.body.classList.toggle('alt-held', state.altHeld);
+
+  const isSettings = state.mode === 'settings';
+  const isClips = state.mode === 'clips';
+  document.getElementById('header-history').classList.toggle('hidden', isSettings);
+  document.getElementById('header-settings').classList.toggle('hidden', !isSettings);
+  document.getElementById('filter-strip').classList.toggle('hidden', !isClips);
+  document.getElementById('alt-hint').classList.toggle('hidden', !isClips);
+  document.getElementById('view-clips').classList.toggle('hidden', state.mode !== 'clips');
+  document.getElementById('view-emoji').classList.toggle('hidden', state.mode !== 'emoji');
+  document.getElementById('view-symbols').classList.toggle('hidden', state.mode !== 'symbols');
+  document.getElementById('view-settings').classList.toggle('hidden', !isSettings);
+  document.getElementById('pause-banner').classList.toggle('open', state.paused && isClips);
+  document.getElementById('search-wrap').classList.toggle('open', state.searchOpen && !isSettings);
+
+  document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('checked', b.dataset.mode === state.mode));
+  document.querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('checked', b.dataset.filter === state.filter));
+  document.getElementById('btn-search').classList.toggle('checked', state.searchOpen);
+  document.getElementById('btn-pin-win').classList.toggle('checked', state.winPinned);
+  const btnPause = document.getElementById('btn-pause');
+  btnPause.classList.toggle('checked', state.paused);
+  btnPause.innerHTML = svgIcon(state.paused ? 'play' : 'pause', 18);
+  btnPause.title = state.paused ? 'Resume capture' : 'Pause capture';
+
+  const dot = document.getElementById('status-dot');
+  const lbl = document.getElementById('gboard-lbl');
+  dot.className = 'status-dot ' + (state.phoneStatus === 'paired' ? 'dot-paired' : state.phoneStatus === 'error' ? 'dot-error' : 'dot-idle');
+  lbl.textContent = state.phoneStatus === 'paired' ? 'Phone: Paired' : state.phoneStatus === 'error' ? 'Phone: Error' : 'Phone: Not connected';
+
+  const ctlTheme = document.getElementById('ctl-theme');
+  ctlTheme.textContent = state.theme === 'dark' ? 'Night (DARK_CSS)' : 'Day (LIGHT_CSS)';
+  ctlTheme.classList.toggle('active', state.theme === 'dark');
+  document.getElementById('ctl-bg').classList.toggle('active', state.mintBg);
+  document.getElementById('ctl-bg').textContent = state.mintBg ? 'Mint Wallpaper' : 'Dark Desk';
+  document.getElementById('ctl-backdrop').classList.toggle('active', state.backdrop);
+  document.getElementById('ctl-alt').classList.toggle('active', state.altHeld);
+
+  if (state.mode === 'clips') renderClips();
+  else if (state.mode === 'emoji') renderPicker('view-emoji', EMOJIS, false);
+  else if (state.mode === 'symbols') renderPicker('view-symbols', SYMBOLS, true);
+  else renderSettings();
+}
+
+function setTheme(t) { state.theme = t; syncUI(); }
+
+function openCtxMenu(x, y, items) {
+  const m = document.getElementById('ctx-menu');
+  m.className = `ctx-menu open ${state.theme}`;
+  m.style.left = Math.min(x, window.innerWidth - 180) + 'px';
+  m.style.top = Math.min(y, window.innerHeight - 100) + 'px';
+  m.innerHTML = items.map((it, i) => `<button data-i="${i}">${escapeHtml(it.label)}</button>`).join('');
+  m.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    m.classList.remove('open');
+    items[Number(b.dataset.i)].onClick();
+  }));
+}
+document.addEventListener('click', () => document.getElementById('ctx-menu').classList.remove('open'));
+
+function openTagDialog(id) {
+  tagTargetId = id;
+  const c = state.clips.find(x => x.id === id);
+  document.getElementById('tag-modal-card').className = `modal ${state.theme}`;
+  document.getElementById('tag-modal-title').textContent = c && c.tag ? 'Edit tag' : 'Add tag';
+  const input = document.getElementById('tag-modal-input');
+  input.value = c && c.tag ? c.tag : '';
+  document.getElementById('tag-modal').classList.add('open');
+  setTimeout(() => input.focus(), 10);
+}
+document.getElementById('tag-cancel').addEventListener('click', () => document.getElementById('tag-modal').classList.remove('open'));
+document.getElementById('tag-save').addEventListener('click', () => {
+  const c = state.clips.find(x => x.id === tagTargetId);
+  if (c) c.tag = document.getElementById('tag-modal-input').value.trim();
+  document.getElementById('tag-modal').classList.remove('open');
+  renderClips();
+});
+document.getElementById('tag-modal-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('tag-save').click();
+  if (e.key === 'Escape') document.getElementById('tag-modal').classList.remove('open');
+});
+
+// Wire Linclip controls
+document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { state.mode = b.dataset.mode; syncUI(); }));
+document.querySelectorAll('[data-filter]').forEach(b => b.addEventListener('click', () => { state.filter = b.dataset.filter; syncUI(); }));
+document.getElementById('btn-search').addEventListener('click', () => {
+  state.searchOpen = !state.searchOpen;
+  if (!state.searchOpen) state.searchQuery = '';
+  document.getElementById('search-input').value = state.searchQuery;
+  syncUI();
+  if (state.searchOpen) setTimeout(() => document.getElementById('search-input').focus(), 10);
+});
+document.getElementById('search-input').addEventListener('input', e => { state.searchQuery = e.target.value; syncUI(); });
+document.getElementById('btn-pin-win').addEventListener('click', () => { state.winPinned = !state.winPinned; syncUI(); });
+document.getElementById('btn-pause').addEventListener('click', () => { state.paused = !state.paused; syncUI(); });
+document.getElementById('btn-resume-banner').addEventListener('click', () => { state.paused = false; syncUI(); });
+document.getElementById('btn-clear').addEventListener('click', () => {
+  state.clips = state.clips.filter(c => c.pinned);
+  syncUI();
+  showToast('Cleared unpinned clips (preview)');
+});
+document.getElementById('btn-settings').addEventListener('click', () => { state.mode = 'settings'; syncUI(); });
+document.getElementById('btn-back').addEventListener('click', () => { state.mode = 'clips'; syncUI(); });
+document.getElementById('btn-quit').addEventListener('click', () => showToast('Would quit Linclip (preview)'));
+
+// Wire Preview bar controls
+document.getElementById('ctl-theme').addEventListener('click', () => setTheme(state.theme === 'dark' ? 'light' : 'dark'));
+document.getElementById('ctl-bg').addEventListener('click', () => { state.mintBg = !state.mintBg; syncUI(); });
+document.getElementById('ctl-backdrop').addEventListener('click', () => { state.backdrop = !state.backdrop; syncUI(); });
+document.getElementById('ctl-alt').addEventListener('click', () => { state.altHeld = !state.altHeld; syncUI(); });
+document.getElementById('ctl-phone').addEventListener('change', e => { state.phoneStatus = e.target.value; syncUI(); });
+document.getElementById('ctl-scale').addEventListener('change', e => { state.scaleMode = e.target.value; applyScale(); });
+
+// Proportional scaling: keeps Linclip's exact 410x540 internal geometry on phones and small panes
+const BASE_W = 410;
+const BASE_H = 540;
+let currentScale = 1;
+function applyScale() {
+  const win = document.getElementById('win');
+  const stage = document.getElementById('win-stage');
+  const bar = document.getElementById('preview-bar');
+  const note = document.getElementById('preview-note');
+
+  const padX = window.innerWidth <= 520 ? 18 : 28;
+  const panelH = state.mintBg ? (window.innerWidth <= 520 ? 32 : 40) : 12;
+  const barH = bar ? bar.getBoundingClientRect().height : 48;
+  const noteH = note ? note.getBoundingClientRect().height : 20;
+  const gaps = window.innerWidth <= 520 ? 32 : 48;
+
+  const availW = Math.max(220, window.innerWidth - padX);
+  const availH = Math.max(260, window.innerHeight - barH - noteH - panelH - gaps);
+
+  const fitScale = Math.min(1, availW / BASE_W, availH / BASE_H);
+  const w = (state.scaleMode === 'auto' || fitScale < 1) ? BASE_W : Math.max(360, win.offsetWidth || BASE_W);
+  const h = (state.scaleMode === 'auto' || fitScale < 1) ? BASE_H : Math.max(400, win.offsetHeight || BASE_H);
+
+  let s = state.scaleMode === 'auto' ? fitScale : Number(state.scaleMode);
+  if (state.scaleMode !== 'auto') {
+    s = Math.min(s, availW / BASE_W);
+  }
+  s = Math.max(0.55, Math.min(1, Math.round(s * 1000) / 1000));
+  currentScale = s;
+
+  const scaled = s < 0.999;
+  document.body.classList.toggle('is-scaled', scaled);
+  if (scaled) {
+    win.style.width = BASE_W + 'px';
+    win.style.height = BASE_H + 'px';
+    win.style.transform = `scale(${s})`;
+    stage.style.width = Math.round(BASE_W * s) + 'px';
+    stage.style.height = Math.round(BASE_H * s) + 'px';
+  } else {
+    win.style.transform = 'none';
+    stage.style.width = w + 'px';
+    stage.style.height = h + 'px';
+  }
+}
+window.addEventListener('resize', applyScale);
+window.addEventListener('load', applyScale);
+if (typeof ResizeObserver !== 'undefined') {
+  const ro = new ResizeObserver(() => {
+    if (currentScale >= 0.999) {
+      const win = document.getElementById('win');
+      const stage = document.getElementById('win-stage');
+      if (win && stage) {
+        stage.style.width = win.offsetWidth + 'px';
+        stage.style.height = win.offsetHeight + 'px';
+      }
+    }
+  });
+  ro.observe(document.getElementById('win'));
+}
+
+// Re-check scale when mintBg toggles panel visibility
+const _origSyncUI = syncUI;
+syncUI = function () {
+  _origSyncUI();
+  applyScale();
+};
+
+// Keyboard shortcuts matching app behavior
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    if (state.mode !== 'settings') {
+      state.searchOpen = true;
+      syncUI();
+      setTimeout(() => document.getElementById('search-input').focus(), 10);
+    }
+  } else if (e.key === 'Escape' && state.searchOpen && !document.getElementById('tag-modal').classList.contains('open')) {
+    state.searchOpen = false;
+    state.searchQuery = '';
+    document.getElementById('search-input').value = '';
+    syncUI();
+  }
+});
+
+syncUI();
+</script>
+</body>
+</html>

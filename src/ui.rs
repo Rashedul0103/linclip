@@ -26,8 +26,8 @@ use crate::picker::{filter_items, EMOJIS, SYMBOLS};
 use crate::store::{is_meaningful_html, is_meaningful_rtf, ClipRow, LastDigests, Store};
 use crate::sync::{probe_gboard_routes, spawn_sync_worker, SyncCmd};
 use crate::theme::{
-    apply_theme, draw_rounded_rect, icon_button, load_app_icon_pixbuf, load_tray_icon_pixmap,
-    parse_hex_color, position_window, resize_edge_at,
+    apply_theme, draw_rounded_rect, load_app_icon_pixbuf, load_tray_icon_pixmap, parse_hex_color,
+    position_window, resize_edge_at,
 };
 use crate::tray::{
     clear_ui_drainer, send_ipc, set_ui_drainer, start_ipc_server, LinclipTray, UiBus, UiEvent,
@@ -655,7 +655,6 @@ pub(crate) fn run() {
         if screen.is_composited() {
             if let Some(visual) = screen.rgba_visual() {
                 win.set_visual(Some(&visual));
-                win.set_app_paintable(true);
             }
         }
     }
@@ -732,7 +731,7 @@ pub(crate) fn run() {
         18,
         "Keep window open when clicking outside",
     );
-    let (btn_pause, pause_icon_override, pause_icon_sync) =
+    let (btn_pause, pause_active_icon, pause_icon_sync) =
         svg_icon_toggle_button_switchable(Icon::Pause, 18, "Pause capture");
     let btn_clear = svg_icon_button(Icon::Clear, 18, "Clear all unpinned clips");
     let btn_settings = svg_icon_button(Icon::Settings, 18, "Settings");
@@ -778,7 +777,7 @@ pub(crate) fn run() {
     settings_header
         .style_context()
         .add_class("mintclip-settings-header");
-    let btn_back = icon_button("go-previous-symbolic", "Back to Clipboard");
+    let btn_back = svg_icon_button(Icon::ArrowLeft, 18, "Back to Clipboard");
     let settings_title = gtk::Label::new(Some("Settings"));
     settings_title.set_halign(gtk::Align::Start);
     settings_title.set_valign(gtk::Align::Center);
@@ -1538,7 +1537,7 @@ pub(crate) fn run() {
                 }
 
                 if r.kind == "text" && r.has_rich_text() {
-                    let btn_more = icon_button("view-more-symbolic", "More actions");
+                    let btn_more = svg_icon_button(Icon::Ellipsis, 18, "More actions");
                     let ubus_m = ui_bus.clone();
                     let menu_open_m = menu_open.clone();
                     let active_menu_m = active_menu.clone();
@@ -2189,16 +2188,16 @@ pub(crate) fn run() {
         let pause_banner = pause_banner.clone();
         let stack = stack.clone();
         let tray_handle = tray_handle.clone();
-        let pause_icon_override = pause_icon_override.clone();
+        let pause_active_icon = pause_active_icon.clone();
         let pause_icon_sync = pause_icon_sync.clone();
         btn_pause.connect_toggled(move |b| {
             let is_paused = b.is_active();
             paused.store(is_paused, Ordering::Relaxed);
             let tooltip = if is_paused {
-                *pause_icon_override.borrow_mut() = Some("media-playback-start-symbolic");
+                pause_active_icon.set(Icon::Play);
                 "Resume capture"
             } else {
-                *pause_icon_override.borrow_mut() = None;
+                pause_active_icon.set(Icon::Pause);
                 "Pause capture"
             };
             pause_icon_sync();

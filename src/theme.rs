@@ -185,24 +185,24 @@ const DARK_CSS: &str = r#"
     50%  { box-shadow: 0 0 0 5px rgba(52, 211, 153, 0.05), 0 0 14px #34d399; }
     100% { box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16), 0 0 10px #34d399; }
 }
-window.mintclip-popup {
+window.mintclip-popup, window.mintclip-popup:backdrop {
     font-family: "Inter", "SF Pro Text", "Segoe UI", "Cantarell", sans-serif;
-    background-image: linear-gradient(180deg, #1d1e21, #151618);
-    background-color: #151618;
+    background-color: #1d1e21;
+    background-image: linear-gradient(to bottom, #1d1e21, #151618);
     color: #ececf0;
     border: 1px solid rgba(255, 255, 255, 0.11);
     border-radius: 20px;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
-*:focus { outline: 2px solid #4c8dff; outline-offset: 2px; }
+*:focus { outline-style: solid; outline-width: 2px; outline-color: #4c8dff; outline-offset: 2px; }
 .mintclip-header { padding: 0; background: transparent; border: none; }
 .top-bar { padding: 12px 14px 10px; background: transparent; }
 .mintclip-settings-header { padding: 12px 14px 10px; background: transparent; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
 .mintclip-title { color: #ececf0; font-size: 15px; font-weight: 600; }
 .mintclip-subtitle { color: #8a8c95; font-size: 12.5px; }
 entry.mintclip-search {
-    background-image: linear-gradient(180deg, #0f1012, #141517);
     background-color: #121315;
+    background-image: linear-gradient(to bottom, #0f1012, #141517);
     color: #ececf0;
     border: 1px solid rgba(255, 255, 255, 0.07);
     border-radius: 10px;
@@ -212,7 +212,7 @@ entry.mintclip-search {
     box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.03);
     transition: border-color 200ms cubic-bezier(0.22, 0.8, 0.24, 1);
 }
-entry.mintclip-search:focus { border-color: rgba(76, 141, 255, 0.50); outline: 2px solid #4c8dff; outline-offset: 1px; }
+entry.mintclip-search:focus { border-color: rgba(76, 141, 255, 0.50); outline-style: solid; outline-width: 2px; outline-color: #4c8dff; outline-offset: 1px; }
 entry.mintclip-input {
     background-color: #121315;
     color: #ececf0;
@@ -225,7 +225,7 @@ entry.mintclip-input {
 }
 entry.mintclip-input:focus { border-color: rgba(76, 141, 255, 0.50); }
 .filter-track {
-    background-image: linear-gradient(180deg, #0f1012, #141517);
+    background-image: linear-gradient(to bottom, #0f1012, #141517);
     background-color: #121315;
     border: 1px solid rgba(255, 255, 255, 0.07);
     border-radius: 12px;
@@ -250,7 +250,7 @@ button.filter-tab label { color: #8a8c95; font-size: 13px; font-weight: 500; }
 button.filter-tab:hover { background-color: transparent; color: #ececf0; }
 button.filter-tab:hover label { color: #ececf0; }
 button.filter-tab:checked {
-    background-image: linear-gradient(180deg, #3d3f45, #2c2e33);
+    background-image: linear-gradient(to bottom, #3d3f45, #2c2e33);
     background-color: #34363c;
     color: #ffffff;
     font-weight: 500;
@@ -266,13 +266,13 @@ button.header-icon-btn {
     min-width: 36px;
     min-height: 36px;
     color: #8a8c95;
-    transition: background-color 200ms cubic-bezier(0.22, 0.8, 0.24, 1), color 200ms cubic-bezier(0.22, 0.8, 0.24, 1), border-color 200ms cubic-bezier(0.22, 0.8, 0.24, 1), box-shadow 250ms cubic-bezier(0.22, 0.8, 0.24, 1);
+    transition: background-color 200ms cubic-bezier(0.22, 0.8, 0.24, 1), border-color 200ms cubic-bezier(0.22, 0.8, 0.24, 1), box-shadow 250ms cubic-bezier(0.22, 0.8, 0.24, 1);
 }
 button.header-icon-btn image { color: #8a8c95; }
 button.header-icon-btn:hover { background-color: rgba(255, 255, 255, 0.06); color: #ececf0; }
 button.header-icon-btn:hover image { color: #ececf0; }
 button.header-icon-btn:checked {
-    background-image: linear-gradient(180deg, rgba(76, 141, 255, 0.20), rgba(76, 141, 255, 0.09));
+    background-image: linear-gradient(to bottom, rgba(76, 141, 255, 0.20), rgba(76, 141, 255, 0.09));
     background-color: rgba(76, 141, 255, 0.14);
     color: #4c8dff;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(76, 141, 255, 0.38), 0 6px 16px -6px rgba(76, 141, 255, 0.55);
@@ -297,7 +297,7 @@ button.filter-chip label { color: #8a8c95; font-size: 13px; font-weight: 500; }
 button.filter-chip:hover { background-color: transparent; color: #ececf0; }
 button.filter-chip:hover label { color: #ececf0; }
 button.filter-chip:checked, button.filter-chip:active {
-    background-image: linear-gradient(90deg, transparent, #4c8dff 28%, #8ab4ff 50%, #4c8dff 72%, transparent);
+    background-image: linear-gradient(to right, transparent, #4c8dff 28%, #8ab4ff 50%, #4c8dff 72%, transparent);
     background-color: transparent;
     background-size: 48% 2px;
     background-position: 50% 100%;
@@ -314,7 +314,7 @@ list.mintclip-list { background: transparent; padding: 12px 12px 2px; }
 .group-header { padding: 4px 4px 6px; background: transparent; }
 .group-header-label { color: #8a8c95; font-size: 10.5px; font-weight: 600; letter-spacing: 0.7px; }
 row.mintclip-row {
-    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.02));
+    background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.02));
     background-color: rgba(255, 255, 255, 0.03);
     border: 1px solid rgba(255, 255, 255, 0.07);
     border-radius: 15px;
@@ -331,11 +331,11 @@ row.mintclip-row:hover {
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 12px 24px -14px rgba(0, 0, 0, 0.75);
 }
 row.mintclip-row-pinned {
-    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(76, 141, 255, 0.03));
+    background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.05), rgba(76, 141, 255, 0.03));
     border: 1px solid rgba(76, 141, 255, 0.26);
 }
 row.mintclip-row:selected, row.mintclip-row:selected:hover {
-    background-image: linear-gradient(180deg, #8ab4ff, #4c8dff), linear-gradient(180deg, rgba(76, 141, 255, 0.16), rgba(76, 141, 255, 0.07));
+    background-image: linear-gradient(to bottom, #8ab4ff, #4c8dff), linear-gradient(to bottom, rgba(76, 141, 255, 0.16), rgba(76, 141, 255, 0.07));
     background-position: 0 50%, 0 0;
     background-size: 3px 60%, auto;
     background-repeat: no-repeat, no-repeat;
@@ -355,7 +355,7 @@ row.mintclip-row:selected, row.mintclip-row:selected:hover {
 .badge-muted { background: rgba(255, 255, 255, 0.055); color: #8a8c95; border-radius: 99px; padding: 1px 7px; font-size: 10px; font-weight: 600; }
 .badge-tag { background: rgba(52, 211, 153, 0.16); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.34); border-radius: 99px; padding: 1px 7px; font-size: 10px; font-weight: 600; }
 .float-actions {
-    background-image: linear-gradient(180deg, rgba(42, 43, 48, 0.96), rgba(30, 31, 35, 0.96));
+    background-image: linear-gradient(to bottom, rgba(42, 43, 48, 0.96), rgba(30, 31, 35, 0.96));
     background-color: rgba(33, 34, 38, 0.94);
     border: 1px solid rgba(255, 255, 255, 0.13);
     border-radius: 13px;
@@ -371,7 +371,7 @@ row.mintclip-row:selected, row.mintclip-row:selected:hover {
     min-width: 34px;
     min-height: 34px;
     color: #8a8c95;
-    transition: background-color 150ms cubic-bezier(0.22, 0.8, 0.24, 1), color 150ms cubic-bezier(0.22, 0.8, 0.24, 1);
+    transition: background-color 150ms cubic-bezier(0.22, 0.8, 0.24, 1);
 }
 .float-actions button image { color: #8a8c95; }
 .float-actions button:hover { background-color: rgba(255, 255, 255, 0.055); color: #ececf0; }
@@ -388,7 +388,7 @@ row.mintclip-row:selected, row.mintclip-row:selected:hover {
 .status-bar {
     min-height: 48px;
     padding: 0 10px 0 16px;
-    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.015), rgba(0, 0, 0, 0.22));
+    background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.015), rgba(0, 0, 0, 0.22));
     background-color: rgba(0, 0, 0, 0.18);
     border-top: 1px solid rgba(255, 255, 255, 0.06);
     border-bottom-left-radius: 19px;
@@ -415,13 +415,13 @@ button.footer-icon-btn {
     min-width: 32px;
     min-height: 32px;
     color: #8a8c95;
-    transition: background-color 200ms cubic-bezier(0.22, 0.8, 0.24, 1), color 200ms cubic-bezier(0.22, 0.8, 0.24, 1), border-color 200ms cubic-bezier(0.22, 0.8, 0.24, 1);
+    transition: background-color 200ms cubic-bezier(0.22, 0.8, 0.24, 1), border-color 200ms cubic-bezier(0.22, 0.8, 0.24, 1);
 }
 button.footer-icon-btn image { color: #8a8c95; }
 button.footer-icon-btn:hover { background-color: rgba(255, 255, 255, 0.06); color: #ececf0; }
 button.footer-icon-btn:hover image { color: #ececf0; }
 button, button label { color: #8a8c95; }
-button { background-image: none; background-color: transparent; border: 1px solid transparent; border-radius: 10px; padding: 3px 5px; min-width: 24px; min-height: 24px; font-size: 12px; transition: background-color 180ms cubic-bezier(0.22, 0.8, 0.24, 1), color 180ms cubic-bezier(0.22, 0.8, 0.24, 1), border-color 180ms cubic-bezier(0.22, 0.8, 0.24, 1), box-shadow 220ms cubic-bezier(0.22, 0.8, 0.24, 1); }
+button { background-image: none; background-color: transparent; border: 1px solid transparent; border-radius: 10px; padding: 3px 5px; min-width: 24px; min-height: 24px; font-size: 12px; transition: background-color 180ms cubic-bezier(0.22, 0.8, 0.24, 1), border-color 180ms cubic-bezier(0.22, 0.8, 0.24, 1), box-shadow 220ms cubic-bezier(0.22, 0.8, 0.24, 1); }
 button:hover { background-color: rgba(255, 255, 255, 0.055); color: #ececf0; }
 button:hover label { color: #ececf0; }
 button:checked, button:active { background-color: rgba(76, 141, 255, 0.14); color: #8ab4ff; }

@@ -7,7 +7,7 @@
 //! without fee is hereby granted, provided that the above copyright notice and this permission
 //! notice appear in all copies.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gdk::prelude::GdkPixbufExt;
@@ -20,6 +20,7 @@ pub(crate) enum Icon {
     Search,
     Pin,
     Pause,
+    Play,
     Clear,
     Settings,
     Star,
@@ -27,6 +28,8 @@ pub(crate) enum Icon {
     Phone,
     Trash,
     Power,
+    ArrowLeft,
+    Ellipsis,
 }
 
 impl Icon {
@@ -40,6 +43,9 @@ impl Icon {
             }
             Icon::Pause => {
                 r#"<rect x="6.5" y="4.5" width="3.5" height="15" rx="1"/><rect x="14" y="4.5" width="3.5" height="15" rx="1"/>"#
+            }
+            Icon::Play => {
+                r#"<polygon points="6 3 20 12 6 21 6 3"/>"#
             }
             Icon::Clear => {
                 r#"<path d="M20 5H9l-7 7 7 7h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Z"/><path d="m18 9-6 6"/><path d="m12 9 6 6"/>"#
@@ -59,6 +65,12 @@ impl Icon {
             Icon::Power => {
                 r#"<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>"#
             }
+            Icon::ArrowLeft => {
+                r#"<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>"#
+            }
+            Icon::Ellipsis => {
+                r#"<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>"#
+            }
         }
     }
 
@@ -71,6 +83,7 @@ impl Icon {
             Icon::Search => "edit-find-symbolic",
             Icon::Pin => "view-pin-symbolic",
             Icon::Pause => "media-playback-pause-symbolic",
+            Icon::Play => "media-playback-start-symbolic",
             Icon::Clear => "edit-clear-symbolic",
             Icon::Settings => "preferences-system-symbolic",
             Icon::Star => "non-starred-symbolic",
@@ -78,6 +91,8 @@ impl Icon {
             Icon::Phone => "phone-symbolic",
             Icon::Trash => "user-trash-symbolic",
             Icon::Power => "system-shutdown-symbolic",
+            Icon::ArrowLeft => "go-previous-symbolic",
+            Icon::Ellipsis => "view-more-symbolic",
         }
     }
 }
@@ -125,43 +140,30 @@ fn rgba_key(rgba: gdk::RGBA) -> u32 {
 /// Callback wrapper that re-syncs a button's dynamic SVG icon (used e.g. for pause/resume toggling).
 pub(crate) type IconSync = Rc<dyn Fn()>;
 
-fn attach_svg_icon<W>(
-    button: &W,
-    icon: Icon,
-    logical_size: i32,
-    fallback_override: Option<Rc<RefCell<Option<&'static str>>>>,
-) -> IconSync
+fn attach_svg_icon<W>(button: &W, active_icon: &Rc<Cell<Icon>>, logical_size: i32) -> IconSync
 where
     W: IsA<gtk::Button> + IsA<gtk::Widget> + Clone + 'static,
 {
-    let img = gtk::Image::from_icon_name(Some(icon.fallback_name()), gtk::IconSize::Button);
+    let initial = active_icon.get();
+    let img = gtk::Image::from_icon_name(Some(initial.fallback_name()), gtk::IconSize::Button);
     img.set_pixel_size(logical_size);
     button.set_image(Some(&img));
     button.set_always_show_image(true);
 
-    let last_state: Rc<Cell<Option<(u32, i32, Option<&'static str>)>>> = Rc::new(Cell::new(None));
+    let last_state: Rc<Cell<Option<(Icon, u32, i32)>>> = Rc::new(Cell::new(None));
     let sync: IconSync = {
         let btn = button.clone();
         let img = img.clone();
+        let active_icon = active_icon.clone();
         let last_state = last_state.clone();
-        let fallback_override = fallback_override.clone();
         Rc::new(move || {
-            let ov = fallback_override.as_ref().and_then(|f| *f.borrow());
-            if let Some(name) = ov {
-                let key = (0, 0, Some(name));
-                if last_state.get() != Some(key) {
-                    img.set_from_icon_name(Some(name), gtk::IconSize::Button);
-                    img.set_pixel_size(logical_size);
-                    last_state.set(Some(key));
-                }
-                return;
-            }
+            let icon = active_icon.get();
             let rgba = btn.style_context().color(btn.state_flags());
             if rgba.alpha() <= 0.001 {
                 return;
             }
             let scale = btn.scale_factor().max(1);
-            let key = (rgba_key(rgba), scale, None);
+            let key = (icon, rgba_key(rgba), scale);
             if last_state.get() == Some(key) {
                 return;
             }
@@ -195,7 +197,8 @@ pub(crate) fn svg_icon_button(icon: Icon, size: i32, tooltip: &str) -> gtk::Butt
     let button = gtk::Button::new();
     button.set_tooltip_text(Some(tooltip));
     button.set_valign(gtk::Align::Center);
-    let _ = attach_svg_icon(&button, icon, size, None);
+    let active_icon = Rc::new(Cell::new(icon));
+    let _ = attach_svg_icon(&button, &active_icon, size);
     button
 }
 
@@ -203,24 +206,21 @@ pub(crate) fn svg_icon_toggle_button(icon: Icon, size: i32, tooltip: &str) -> gt
     let button = gtk::ToggleButton::new();
     button.set_tooltip_text(Some(tooltip));
     button.set_valign(gtk::Align::Center);
-    let _ = attach_svg_icon(&button, icon, size, None);
+    let active_icon = Rc::new(Cell::new(icon));
+    let _ = attach_svg_icon(&button, &active_icon, size);
     button
 }
 
-/// Toggle button whose icon switches between a custom SVG icon and an optional system fallback icon name.
+/// Toggle button whose icon switches dynamically between custom SVG icons (e.g. Pause <-> Play).
 pub(crate) fn svg_icon_toggle_button_switchable(
-    icon: Icon,
+    initial_icon: Icon,
     size: i32,
     tooltip: &str,
-) -> (
-    gtk::ToggleButton,
-    Rc<RefCell<Option<&'static str>>>,
-    IconSync,
-) {
+) -> (gtk::ToggleButton, Rc<Cell<Icon>>, IconSync) {
     let button = gtk::ToggleButton::new();
     button.set_tooltip_text(Some(tooltip));
     button.set_valign(gtk::Align::Center);
-    let fallback_override = Rc::new(RefCell::new(None));
-    let sync = attach_svg_icon(&button, icon, size, Some(fallback_override.clone()));
-    (button, fallback_override, sync)
+    let active_icon = Rc::new(Cell::new(initial_icon));
+    let sync = attach_svg_icon(&button, &active_icon, size);
+    (button, active_icon, sync)
 }
