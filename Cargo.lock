@@ -917,7 +917,7 @@ dependencies = [
 
 [[package]]
 name = "linclip"
-version = "0.6.18"
+version = "0.6.19"
 dependencies = [
  "gdk",
  "gdk-pixbuf",
