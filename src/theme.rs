@@ -79,9 +79,9 @@ entry.mintclip-search:focus { border-color: {{ACCENT}}; }
 entry.mintclip-input { background-image: none; background-color: #FFFFFF; color: #181A1F; border: 1px solid #CFD4DE; border-radius: 8px; padding: 5px 10px; min-height: 24px; font-size: 12px; }
 entry.mintclip-input:focus { border-color: {{ACCENT}}; }
 .filter-track { background-image: none; background-color: #E2E5EB; border: 1px solid #D4D7DF; border-radius: 8px; padding: 2px; }
-button.filter-tab { background-image: none; background-color: #E2E5EB; border: none; border-radius: 6px; padding: 3px 10px; min-width: 0; min-height: 20px; font-size: 11.5px; font-weight: 500; color: #525866; }
+button.filter-tab { background-image: none; background-color: #E2E5EB; border: 1px solid transparent; border-radius: 6px; padding: 3px 10px; min-width: 0; min-height: 20px; font-size: 11.5px; font-weight: 500; color: #525866; }
 button.filter-tab:hover { background-color: #D7DBE3; color: #181A1F; }
-button.filter-tab:checked { background-color: #FFFFFF; color: #181A1F; font-weight: 600; border: 1px solid #D4D7DF; }
+button.filter-tab:checked { background-color: #FFFFFF; color: #181A1F; font-weight: 600; border-color: #D4D7DF; }
 .filter-strip { padding: 0; background-color: #EFEFF2; }
 button.filter-chip { background-image: none; background-color: #EFEFF2; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 2px 6px 3px; min-width: 0; min-height: 19px; font-size: 11.5px; font-weight: 500; color: #646A78; }
 button.filter-chip label { color: #646A78; }
