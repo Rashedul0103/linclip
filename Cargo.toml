@@ -1,6 +1,6 @@
 [package]
 name = "linclip"
-version = "0.6.20"
+version = "0.6.21"
 edition = "2021"
 description = "Local-first GTK3 clipboard manager for Linux with text, image, system tray and experimental Gboard Web Clipboard support"
 
