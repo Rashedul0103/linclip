@@ -242,6 +242,13 @@ fn capture_current_clipboard(
     let mut pushed_cmds = Vec::new();
     let mut changed = false;
 
+    if !has_text {
+        lock(last_digests).text.clear();
+    }
+    if !has_image {
+        lock(last_digests).image.clear();
+    }
+
     if has_text {
         if let Some(txt) = clipboard.wait_for_text() {
             let s = txt.to_string();
@@ -267,14 +274,14 @@ fn capture_current_clipboard(
                 };
                 if is_diff {
                     changed = true;
-                    let is_new = store.upsert_text_rich(
+                    let _is_new = store.upsert_text_rich(
                         &s,
                         html.as_deref(),
                         rtf.as_deref(),
                         "local",
                         cfg.max_items,
                     );
-                    if is_new && cfg.auto_push && cfg.gboard_enabled {
+                    if cfg.auto_push && cfg.gboard_enabled {
                         pushed_cmds.push(SyncCmd::PushText(s));
                     }
                 }
@@ -295,11 +302,11 @@ fn capture_current_clipboard(
                     }
                 };
                 if is_diff {
-                    if let Some((_, path_str, is_new)) =
+                    if let Some((_, path_str, _is_new)) =
                         store.upsert_image(&png, "local", cfg.max_items)
                     {
                         changed = true;
-                        if is_new && cfg.auto_push && cfg.gboard_enabled {
+                        if cfg.auto_push && cfg.gboard_enabled {
                             pushed_cmds.push(SyncCmd::PushImage(path_str));
                         }
                     }
@@ -661,12 +668,21 @@ pub(crate) fn run() {
             | gdk::EventMask::POINTER_MOTION_MASK
             | gdk::EventMask::LEAVE_NOTIFY_MASK,
     );
-    // RGBA visual lets GTK clip smooth rounded outer corners cleanly while
-    // window.mintclip-popup and .mintclip-root paint solid opaque backgrounds.
+    // RGBA visual + app_paintable + Clear lets GTK clip smooth anti-aliased
+    // rounded outer corners with zero sharp background pixels while
+    // .mintclip-root paints the 100% solid opaque rounded window surface.
     if let Some(screen) = gdk::Screen::default() {
         if screen.is_composited() {
             if let Some(visual) = screen.rgba_visual() {
                 win.set_visual(Some(&visual));
+                win.set_app_paintable(true);
+                win.style_context().add_class("composited");
+                win.connect_draw(|_, cr| {
+                    cr.set_operator(gtk::cairo::Operator::Clear);
+                    let _ = cr.paint();
+                    cr.set_operator(gtk::cairo::Operator::Over);
+                    glib::Propagation::Proceed
+                });
             }
         }
     }
@@ -700,7 +716,7 @@ pub(crate) fn run() {
                 w.begin_resize_drag(edge, 1, rx as i32, ry as i32, ev.time());
                 return glib::Propagation::Stop;
             }
-            if y <= 58.0 {
+            if y <= 46.0 {
                 w.begin_move_drag(1, rx as i32, ry as i32, ev.time());
                 return glib::Propagation::Stop;
             }
@@ -720,7 +736,7 @@ pub(crate) fn run() {
     let main_header = gtk::Box::new(gtk::Orientation::Vertical, 0);
     main_header.style_context().add_class("mintclip-header");
 
-    let top_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let top_bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     top_bar.style_context().add_class("top-bar");
     let mode_track = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     mode_track.style_context().add_class("filter-track");
@@ -735,19 +751,19 @@ pub(crate) fn run() {
     }
     top_bar.pack_start(&mode_track, false, false, 0);
 
-    let btn_search = svg_icon_toggle_button(Icon::Search, 18, "Search (Ctrl+F)");
+    let btn_search = svg_icon_toggle_button(Icon::Search, 16, "Search (Ctrl+F)");
     btn_search.style_context().add_class("header-icon-btn");
     top_bar.pack_start(&btn_search, false, false, 0);
 
     let btn_pin_win = svg_icon_toggle_button(
         Icon::Pin,
-        18,
+        16,
         "Keep window open when clicking outside",
     );
     let (btn_pause, pause_active_icon, pause_icon_sync) =
-        svg_icon_toggle_button_switchable(Icon::Pause, 18, "Pause capture");
-    let btn_clear = svg_icon_button(Icon::Clear, 18, "Clear all unpinned clips");
-    let btn_settings = svg_icon_button(Icon::Settings, 18, "Settings");
+        svg_icon_toggle_button_switchable(Icon::Pause, 16, "Pause capture");
+    let btn_clear = svg_icon_button(Icon::Clear, 16, "Clear all unpinned clips");
+    let btn_settings = svg_icon_button(Icon::Settings, 16, "Settings");
     for b in [&btn_pin_win, &btn_pause] {
         b.style_context().add_class("header-icon-btn");
     }
@@ -764,9 +780,9 @@ pub(crate) fn run() {
     let search_entry = gtk::SearchEntry::new();
     search_entry.set_placeholder_text(Some("Search clips or tags…  Enter to paste"));
     search_entry.style_context().add_class("mintclip-search");
-    search_entry.set_margin_start(14);
-    search_entry.set_margin_end(14);
-    search_entry.set_margin_bottom(8);
+    search_entry.set_margin_start(12);
+    search_entry.set_margin_end(12);
+    search_entry.set_margin_bottom(6);
     search_entry.set_no_show_all(true);
     search_entry.set_visible(false);
     main_header.pack_start(&search_entry, false, false, 0);
@@ -790,7 +806,7 @@ pub(crate) fn run() {
     settings_header
         .style_context()
         .add_class("mintclip-settings-header");
-    let btn_back = svg_icon_button(Icon::ArrowLeft, 18, "Back to Clipboard");
+    let btn_back = svg_icon_button(Icon::ArrowLeft, 16, "Back to Clipboard");
     btn_back.style_context().add_class("header-icon-btn");
     let settings_title = gtk::Label::new(Some("Settings"));
     settings_title.set_halign(gtk::Align::Start);
@@ -1246,7 +1262,7 @@ pub(crate) fn run() {
     stack.add_named(&settings_scroll, "settings");
 
     // Footer Status Bar
-    let status_bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let status_bar = gtk::Box::new(gtk::Orientation::Horizontal, 5);
     status_bar.style_context().add_class("status-bar");
     root.pack_start(&status_bar, false, false, 0);
 
@@ -1265,7 +1281,7 @@ pub(crate) fn run() {
     gboard_lbl.set_max_width_chars(24);
     gboard_lbl.set_xalign(1.0);
     gboard_lbl.set_tooltip_text(Some("Phone: Not connected"));
-    let btn_quit = svg_icon_button(Icon::Power, 16, "Quit Linclip completely");
+    let btn_quit = svg_icon_button(Icon::Power, 14, "Quit Linclip completely");
     btn_quit.style_context().add_class("footer-icon-btn");
 
     status_bar.pack_start(&status_lbl, false, false, 0);
@@ -1423,9 +1439,9 @@ pub(crate) fn run() {
                 let actions = gtk::Box::new(gtk::Orientation::Horizontal, 2);
                 actions.style_context().add_class("float-actions");
                 actions.set_halign(gtk::Align::End);
-                actions.set_valign(gtk::Align::Start);
-                actions.set_margin_top(1);
-                actions.set_margin_end(6);
+                actions.set_valign(gtk::Align::Center);
+                actions.set_margin_top(0);
+                actions.set_margin_end(2);
                 actions.set_no_show_all(true);
                 actions.set_visible(false);
 
@@ -1441,7 +1457,7 @@ pub(crate) fn run() {
                     } else {
                         Icon::Star
                     },
-                    18,
+                    15,
                     star_tip,
                 );
                 btn_p.style_context().add_class("star-btn");
@@ -1543,7 +1559,7 @@ pub(crate) fn run() {
                 actions.pack_start(&btn_p, false, false, 0);
 
                 if r.kind == "text" {
-                    let send = svg_icon_button(Icon::Phone, 18, "Send to phone");
+                    let send = svg_icon_button(Icon::Phone, 15, "Send to phone");
                     let txt_c = r.content.clone();
                     let tx_c = cmd_tx.clone();
                     send.connect_clicked(move |_| {
@@ -1552,7 +1568,7 @@ pub(crate) fn run() {
                     hook_action_hover(&send, &btn_hov, &row_states, &listbox);
                     actions.pack_start(&send, false, false, 0);
                 } else if let Some(ref img_p) = r.image_path {
-                    let send = svg_icon_button(Icon::Phone, 18, "Send image to phone");
+                    let send = svg_icon_button(Icon::Phone, 15, "Send image to phone");
                     let path_c = img_p.clone();
                     let tx_c = cmd_tx.clone();
                     send.connect_clicked(move |_| {
@@ -1563,7 +1579,7 @@ pub(crate) fn run() {
                 }
 
                 if r.kind == "text" && r.has_rich_text() {
-                    let btn_more = svg_icon_button(Icon::Ellipsis, 18, "More actions");
+                    let btn_more = svg_icon_button(Icon::Ellipsis, 15, "More actions");
                     let ubus_m = ui_bus.clone();
                     let menu_open_m = menu_open.clone();
                     let menu_gen_m = menu_gen.clone();
@@ -1616,7 +1632,7 @@ pub(crate) fn run() {
                     actions.pack_start(&btn_more, false, false, 0);
                 }
 
-                let delete = svg_icon_button(Icon::Trash, 18, "Delete clip");
+                let delete = svg_icon_button(Icon::Trash, 15, "Delete clip");
                 delete.style_context().add_class("action-delete");
                 let st_d = store.clone();
                 let tc_d = thumb_cache.clone();
@@ -1635,7 +1651,7 @@ pub(crate) fn run() {
                 // `actions.set_visible(true)` shows the full toolbar immediately.
                 actions.foreach(|w| w.show_all());
 
-                let hbox = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                let hbox = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                 if idx < 9 {
                     let q_lbl = gtk::Label::new(Some(&(idx + 1).to_string()));
                     q_lbl.set_valign(gtk::Align::Start);
@@ -1646,7 +1662,7 @@ pub(crate) fn run() {
                     new_badges.push(q_lbl);
                 }
 
-                let vbox = gtk::Box::new(gtk::Orientation::Vertical, 5);
+                let vbox = gtk::Box::new(gtk::Orientation::Vertical, 4);
                 let hex_rgba = if r.kind == "text" {
                     parse_hex_color(&r.content)
                 } else {
@@ -1656,8 +1672,8 @@ pub(crate) fn run() {
                 if r.kind == "image" {
                     actions.set_halign(gtk::Align::End);
                     actions.set_valign(gtk::Align::Start);
-                    actions.set_margin_top(1);
-                    actions.set_margin_end(6);
+                    actions.set_margin_top(2);
+                    actions.set_margin_end(2);
 
                     let overlay = gtk::Overlay::new();
                     overlay.add_events(gdk::EventMask::BUTTON_PRESS_MASK);
@@ -1704,7 +1720,7 @@ pub(crate) fn run() {
                             thumb.connect_draw(move |_, cr| {
                                 let w = tw as f64;
                                 let h = th as f64;
-                                let r = 11.0_f64.min(w * 0.5).min(h * 0.5);
+                                let r = 9.0_f64.min(w * 0.5).min(h * 0.5);
                                 draw_rounded_rect(cr, 0.0, 0.0, w, h, r);
                                 let _ = cr.save();
                                 cr.clip();
@@ -1856,7 +1872,7 @@ pub(crate) fn run() {
                     || hex_rgba.is_some()
                     || r.has_rich_text()
                 {
-                    let meta = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                    let meta = gtk::Box::new(gtk::Orientation::Horizontal, 5);
                     if r.pinned {
                         let b = gtk::Label::new(Some("★ Pinned"));
                         b.style_context().add_class("badge-pin");
