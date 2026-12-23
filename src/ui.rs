@@ -661,7 +661,15 @@ pub(crate) fn run() {
             | gdk::EventMask::POINTER_MOTION_MASK
             | gdk::EventMask::LEAVE_NOTIFY_MASK,
     );
-    // Opaque default visual so the popup never becomes transparent on any compositor.
+    // RGBA visual lets GTK clip smooth rounded outer corners cleanly while
+    // window.mintclip-popup and .mintclip-root paint solid opaque backgrounds.
+    if let Some(screen) = gdk::Screen::default() {
+        if screen.is_composited() {
+            if let Some(visual) = screen.rgba_visual() {
+                win.set_visual(Some(&visual));
+            }
+        }
+    }
 
     // Drag header to move, drag 7px edges/corners to resize
     win.connect_motion_notify_event(|w, ev| {
@@ -1714,6 +1722,12 @@ pub(crate) fn run() {
                                     );
                                     let _ = cr.paint();
                                 }
+                                let gloss = gtk::cairo::LinearGradient::new(0.0, 0.0, 0.0, h * 0.28);
+                                gloss.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 0.08);
+                                gloss.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.0);
+                                let _ = cr.set_source(&gloss);
+                                cr.rectangle(0.0, 0.0, w, h * 0.28);
+                                let _ = cr.fill();
                                 let _ = cr.restore();
                                 draw_rounded_rect(
                                     cr,
@@ -1723,7 +1737,7 @@ pub(crate) fn run() {
                                     (h - 1.0).max(1.0),
                                     (r - 0.5).max(0.0),
                                 );
-                                cr.set_source_rgb(0.24, 0.26, 0.31);
+                                cr.set_source_rgba(1.0, 1.0, 1.0, 0.12);
                                 cr.set_line_width(1.0);
                                 let _ = cr.stroke();
                                 glib::Propagation::Stop
